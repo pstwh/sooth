@@ -9,6 +9,7 @@ pub mod export;
 pub mod git;
 pub mod graph;
 pub mod palette;
+pub mod recording;
 pub mod recordings;
 pub mod review;
 pub mod ribbon;

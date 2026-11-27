@@ -13,6 +13,7 @@ sooth-vault.workspace = true
 sooth-sync.workspace = true
 sooth-audio.workspace = true
 sooth-transcribe.workspace = true
+sooth-recordings.workspace = true
 oggopus.workspace = true
 eframe.workspace = true
 egui.workspace = true

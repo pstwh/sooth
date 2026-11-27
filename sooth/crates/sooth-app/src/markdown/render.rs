@@ -1631,6 +1631,22 @@ fn render_paragraph(ui: &mut Ui, inlines: &[Inline], env: &mut Env<'_>) {
                 render_embed(ui, embed, env);
                 pending_break = true;
             }
+            Inline::Link {
+                target: Target::External(url),
+                ..
+            } if sooth_recordings::id_from_url(url).is_some() => {
+                if run
+                    .iter()
+                    .any(|i| !matches!(i, Inline::Break) && !matches!(i, Inline::Text(t, _) if t.trim().is_empty()))
+                {
+                    show_inlines(ui, &run, font.clone(), palette.text, env);
+                }
+                run.clear();
+                if let Some(id) = sooth_recordings::id_from_url(url) {
+                    recording_card(ui, &id, env);
+                }
+                pending_break = true;
+            }
             Inline::Break if pending_break => {
                 pending_break = false;
             }
@@ -1659,6 +1675,85 @@ fn parse_size(alias: &str) -> (Option<f32>, Option<f32>) {
         return (w.trim().parse().ok(), h.trim().parse().ok());
     }
     (spec.parse().ok(), None)
+}
+
+fn recording_card(ui: &mut Ui, id: &str, env: &mut Env<'_>) {
+    let palette = Palette::of(ui.ctx());
+    let url = format!("{}{id}", sooth_recordings::LINK_PREFIX);
+    let session = env.media.session(id);
+    let width = ui.available_width().min(660.0);
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.separator))
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(width - 24.0);
+            let Some(session) = session else {
+                ui.label(
+                    RichText::new(format!("{} Gravação {id} não está neste computador", icons::MICROPHONE))
+                        .color(palette.text_tertiary),
+                );
+                return;
+            };
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(icons::MICROPHONE)
+                        .font(theme::icon_fill(15.0))
+                        .color(palette.red),
+                );
+                ui.label(
+                    RichText::new(session.label())
+                        .font(theme::bold(13.5))
+                        .color(palette.text),
+                );
+                if !session.frames.is_empty() {
+                    ui.label(
+                        RichText::new(format!("{} {} telas", icons::MONITOR, session.frames.len()))
+                            .font(theme::regular(12.0))
+                            .color(palette.text_secondary),
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::icon_button_ex(ui, icons::ARROW_SQUARE_OUT, "Abrir a gravação", 26.0, None).clicked()
+                    {
+                        env.actions.push(HostAction::OpenUrl(url.clone()));
+                    }
+                    if session.has_media()
+                        && widgets::icon_button_ex(
+                            ui,
+                            icons::TEXT_ALIGN_LEFT,
+                            if session.transcript.is_some() {
+                                "Transcrever de novo"
+                            } else {
+                                "Transcrever"
+                            },
+                            26.0,
+                            None,
+                        )
+                        .clicked()
+                    {
+                        env.actions.push(HostAction::Transcribe(url.clone()));
+                    }
+                });
+            });
+            match session.main_audio() {
+                Some(audio) => {
+                    ui.add_space(4.0);
+                    let width = ui.available_width();
+                    env.media
+                        .audio_widget_labeled(ui, &url, &audio, width, &session.duration_text());
+                }
+                None => {
+                    ui.label(
+                        RichText::new("O áudio desta gravação está em outro computador.")
+                            .font(theme::regular(12.0))
+                            .color(palette.text_tertiary),
+                    );
+                }
+            }
+        });
+    ui.add_space(4.0);
 }
 
 fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {

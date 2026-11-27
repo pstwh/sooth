@@ -528,7 +528,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
             let Some(path) = app.active_path() else {
                 return;
             };
-            let audios: Vec<String> = app
+            let mut audios: Vec<String> = app
                 .vault
                 .as_ref()
                 .map(|v| {
@@ -539,6 +539,16 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
                         .collect()
                 })
                 .unwrap_or_default();
+            let text = app
+                .active_note()
+                .map(|n| n.text.clone())
+                .or_else(|| app.vault.as_ref().and_then(|v| v.read_text(&path).ok()))
+                .unwrap_or_default();
+            audios.extend(
+                sooth_recordings::ids_in(&text)
+                    .into_iter()
+                    .map(|id| format!("{}{id}", sooth_recordings::LINK_PREFIX)),
+            );
             if audios.is_empty() {
                 app.notify("Esta nota não tem gravações incorporadas.");
             }

@@ -398,14 +398,14 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "list_recordings",
-            "Meeting and voice recordings in the vault, newest first, with the notes that embed them and whether they were transcribed.",
+            "Meeting and voice recordings, newest first: id, title, date, duration, the note that links them, whether they were transcribed and how many screenshots were captured. Audio and screenshots live outside the vault; transcripts are in the notes.",
             json!({"limit": {"type": "integer", "description": "default 30"}}),
             &[],
         ),
         tool(
             "get_transcript",
-            "Transcript text of a recording (from the \"> [!transcript]\" callout in the note that embeds it), with [mm:ss] stamps.",
-            json!({"audio": {"type": "string", "description": "audio file name or path, e.g. \"Recording 20261126143000.ogg\""}}),
+            "Transcript text of a recording, with [mm:ss] stamps.",
+            json!({"audio": {"type": "string", "description": "recording id from list_recordings (e.g. \"20261126-143000\"), a sooth://recording/<id> link, or an audio file name in the vault"}}),
             &["audio"],
         ),
         tool(
@@ -1197,8 +1197,38 @@ impl Brain {
         notes
     }
 
+    fn notes_linking_session(&self, id: &str) -> Vec<String> {
+        let needle = format!("{}{id}", sooth_recordings::LINK_PREFIX);
+        let mut notes: Vec<String> = self
+            .vault
+            .notes
+            .iter()
+            .filter(|(_, n)| n.content.contains(&needle))
+            .map(|(path, _)| path.clone())
+            .collect();
+        notes.sort();
+        notes
+    }
+
+    fn session_json(&self, session: &sooth_recordings::Session) -> Value {
+        json!({
+            "id": session.id,
+            "title": session.title,
+            "started_at": session.started_at,
+            "duration_min": session.minutes(),
+            "origin": if session.origin == "auto" { "meeting" } else { "manual" },
+            "notes": self.notes_linking_session(&session.id),
+            "transcribed": session.transcript.is_some(),
+            "screenshots": session.frames.len(),
+            "audio_on_this_computer": session.has_media(),
+            "card": session.card,
+            "project": session.project,
+        })
+    }
+
     fn list_recordings(&self, args: &Value) -> ToolResult {
         let limit = opt_int(args, "limit", 30).clamp(1, 500) as usize;
+        let sessions = sooth_recordings::list_for(&self.vault.root);
         let mut audios: Vec<(&String, &sooth_vault::FileEntry)> = self
             .vault
             .files
@@ -1206,10 +1236,11 @@ impl Brain {
             .filter(|(_, e)| e.kind == FileKind::Audio)
             .collect();
         audios.sort_by_key(|(_, e)| std::cmp::Reverse(e.modified));
-        let total = audios.len();
-        let recordings: Vec<Value> = audios
+        let total = sessions.len() + audios.len();
+        let mut recordings: Vec<Value> = sessions.iter().take(limit).map(|s| self.session_json(s)).collect();
+        let legacy: Vec<Value> = audios
             .into_iter()
-            .take(limit)
+            .take(limit.saturating_sub(recordings.len()))
             .map(|(path, entry)| {
                 let name = sooth_vault::name_of(path);
                 let notes = self.embedding_notes(path);
@@ -1228,11 +1259,34 @@ impl Brain {
                 })
             })
             .collect();
+        recordings.extend(legacy);
         Ok(json!({"total": total, "recordings": recordings}))
     }
 
     fn get_transcript(&self, args: &Value) -> ToolResult {
         let audio = text(args, "audio")?;
+        let id = sooth_recordings::id_from_url(audio.trim()).unwrap_or_else(|| audio.trim().to_string());
+        if let Some(session) = sooth_recordings::load(&id).filter(|s| s.belongs_to(&self.vault.root)) {
+            let transcript = session.transcript_text().or_else(|| {
+                let needle = format!("{}{}", sooth_recordings::LINK_PREFIX, session.id);
+                self.notes_linking_session(&session.id).iter().find_map(|note| {
+                    let content = &self.vault.notes.get(note)?.content;
+                    let line = content.lines().position(|l| l.contains(&needle))?;
+                    sooth_recordings::extract_transcript(content, line)
+                })
+            });
+            return match transcript {
+                Some(transcript) => Ok(json!({
+                    "recording": self.session_json(&session),
+                    "markers": session.markers.iter().map(|m| json!({"at_ms": m.at_ms, "label": m.label})).collect::<Vec<_>>(),
+                    "transcript": transcript,
+                })),
+                None => Err(fail(format!(
+                    "a gravação {} ainda não foi transcrita (transcreva pelo app sooth em Gravações)",
+                    session.id
+                ))),
+            };
+        }
         let target = audio.trim().trim_start_matches("![[").trim_end_matches("]]");
         let path = if self.vault.files.contains_key(target) {
             target.to_string()

@@ -400,14 +400,22 @@ fn audio(app: &mut App, ui: &mut Ui) {
         row(
             ui,
             "Pasta das gravações",
-            "Vazio usa a pasta de anexos do cofre",
+            "Áudio e telas ficam fora do cofre, só neste computador",
             |ui| {
-                widgets::text_field(
-                    ui,
-                    "rec-folder",
-                    &mut audio.recordings_folder,
-                    "Anexos/Gravações",
-                    220.0,
+                if widgets::Button::new("Abrir")
+                    .icon(icons::FOLDER_OPEN)
+                    .small()
+                    .show(ui)
+                    .clicked()
+                {
+                    let root = sooth_recordings::root();
+                    let _ = std::fs::create_dir_all(&root);
+                    crate::media::open_external(&root);
+                }
+                ui.label(
+                    RichText::new(sooth_recordings::root().display().to_string())
+                        .font(theme::mono(11.5))
+                        .color(palette.text_tertiary),
                 );
             },
         );

@@ -6,6 +6,7 @@ use crate::app::App;
 
 pub enum Dialog {
     ConfirmDelete(String),
+    ConfirmDeleteRecording(String),
     Rename {
         path: String,
         name: String,
@@ -84,6 +85,42 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Some(false) => None,
                 None if close => None,
                 None => Some(Dialog::ConfirmDelete(path)),
+            }
+        }
+        Dialog::ConfirmDeleteRecording(id) => {
+            let mut answer = None;
+            let (_, close) = sheet(ctx, "confirm-delete-recording", 380.0, |ui| {
+                ui.label(
+                    RichText::new("Apagar esta gravação?")
+                        .font(theme::semibold(15.0))
+                        .color(palette.text),
+                );
+                ui.label(
+                    RichText::new(
+                        "O áudio e as telas vão para a lixeira das gravações (recordings/.trash). \
+                         A nota e a transcrição no cofre continuam.",
+                    )
+                    .font(theme::regular(12.5))
+                    .color(palette.text_secondary),
+                );
+                ui.add_space(12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if Button::primary("Apagar").tint(palette.red).show(ui).clicked() || enter {
+                        answer = Some(true);
+                    }
+                    if Button::new("Cancelar").show(ui).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            match answer {
+                Some(true) => {
+                    app.trash_recording(&id);
+                    None
+                }
+                Some(false) => None,
+                None if close => None,
+                None => Some(Dialog::ConfirmDeleteRecording(id)),
             }
         }
         Dialog::Rename { path, mut name } => {

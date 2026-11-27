@@ -19,7 +19,7 @@ use std::sync::mpsc::Sender;
 
 pub enum AppEvent {
     RecordingChanged,
-    RecordingSaved(recording::SavedRecording),
+    RecordingSaved(Box<recording::SavedRecording>),
     RecordingDiscarded {
         seconds: i64,
     },

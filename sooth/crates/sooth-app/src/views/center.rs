@@ -331,6 +331,10 @@ fn content_area(app: &mut App, ui: &mut Ui) {
             crate::views::recordings::show(app, ui);
             return;
         }
+        TabKind::Recording(_) => {
+            crate::views::recording::show(app, ui, index);
+            return;
+        }
         TabKind::Settings => {
             crate::views::settings::show(app, ui);
             return;

@@ -220,6 +220,7 @@ pub fn is_external(target: &str) -> bool {
         "https://",
         "mailto:",
         "obsidian://",
+        "sooth://",
         "file://",
         "ftp://",
         "tel:",

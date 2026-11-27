@@ -21,6 +21,7 @@ pub struct Media {
     peaks: HashMap<String, Slot<Vec<f32>>>,
     pub player: Option<(String, sooth_audio::Player)>,
     pub error: Option<String>,
+    sessions: HashMap<String, (std::time::Instant, Option<sooth_recordings::Session>)>,
 }
 
 fn decode_image(path: &Path) -> Option<egui::ColorImage> {
@@ -126,7 +127,24 @@ impl Media {
             peaks: HashMap::new(),
             player: None,
             error: None,
+            sessions: HashMap::new(),
         }
+    }
+
+    pub fn session(&mut self, id: &str) -> Option<sooth_recordings::Session> {
+        let fresh = self
+            .sessions
+            .get(id)
+            .is_some_and(|(at, _)| at.elapsed() < std::time::Duration::from_secs(5));
+        if !fresh {
+            self.sessions
+                .insert(id.to_string(), (std::time::Instant::now(), sooth_recordings::load(id)));
+        }
+        self.sessions.get(id).and_then(|(_, s)| s.clone())
+    }
+
+    pub fn forget_sessions(&mut self) {
+        self.sessions.clear();
     }
 
     pub fn clear(&mut self) {
@@ -241,6 +259,24 @@ impl Media {
         }
     }
 
+    pub fn position_of(&self, key: &str) -> Option<f64> {
+        match &self.player {
+            Some((k, player)) if k == key => Some(player.position()),
+            _ => None,
+        }
+    }
+
+    pub fn seek_seconds(&mut self, key: &str, path: &Path, seconds: f64) {
+        if !matches!(&self.player, Some((k, _)) if k == key) {
+            self.toggle_play(key, path);
+        }
+        if let Some((k, player)) = &self.player
+            && k == key
+        {
+            player.seek(seconds.max(0.0));
+        }
+    }
+
     pub fn poll(&mut self) -> bool {
         if let Some((_, player)) = &self.player {
             if player.failed() {
@@ -254,6 +290,18 @@ impl Media {
     }
 
     pub fn audio_widget(&mut self, ui: &mut Ui, key: &str, path: &Path, width: f32) -> egui::Response {
+        let idle = sooth_api::file_name(path);
+        self.audio_widget_labeled(ui, key, path, width, &idle)
+    }
+
+    pub fn audio_widget_labeled(
+        &mut self,
+        ui: &mut Ui,
+        key: &str,
+        path: &Path,
+        width: f32,
+        idle_label: &str,
+    ) -> egui::Response {
         let palette = Palette::of(ui.ctx());
         let opus = is_opus(path);
         let frame = egui::Frame::new()
@@ -318,7 +366,7 @@ impl Media {
                     let label = if duration > 0.0 {
                         format!("{} / {}", clock(position), clock(duration))
                     } else {
-                        sooth_api::file_name(path)
+                        idle_label.to_string()
                     };
                     let galley = widgets::truncated(
                         ui.painter(),

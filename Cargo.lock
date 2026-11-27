@@ -3575,6 +3575,7 @@ dependencies = [
  "serde_json",
  "sooth-api",
  "sooth-audio",
+ "sooth-recordings",
  "sooth-sync",
  "sooth-transcribe",
  "sooth-vault",
@@ -3659,7 +3660,17 @@ dependencies = [
  "regex",
  "serde_json",
  "serde_yaml_ng",
+ "sooth-recordings",
  "sooth-vault",
+]
+
+[[package]]
+name = "sooth-recordings"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

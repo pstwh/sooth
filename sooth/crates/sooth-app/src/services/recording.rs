@@ -11,6 +11,7 @@ use crate::settings::AudioSettings;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const FREE_GRACE: Duration = Duration::from_secs(8);
+const AUDIO_FILE: &str = "audio.ogg";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Origin {
@@ -21,19 +22,16 @@ pub enum Origin {
 #[derive(Clone, Debug, Default)]
 pub struct Destination {
     pub vault_root: Option<PathBuf>,
-    pub folder: String,
     pub active_note: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct SavedRecording {
     pub vault_root: PathBuf,
-    pub rel_path: String,
+    pub session: sooth_recordings::Session,
     pub origin: Origin,
     pub target_note: Option<String>,
     pub started_at: DateTime<Local>,
-    pub duration: Duration,
-    pub markers: Vec<(Duration, String)>,
 }
 
 struct Current {
@@ -80,23 +78,6 @@ fn remove_temp(path: &Path) {
     let _ = std::fs::remove_file(path);
     if let Some(dir) = path.parent() {
         let _ = std::fs::remove_dir(dir);
-    }
-}
-
-fn unique_target(root: &Path, folder: &str, stem: &str) -> (PathBuf, String) {
-    let mut counter = 0;
-    loop {
-        let name = if counter == 0 {
-            format!("{stem}.ogg")
-        } else {
-            format!("{stem} {counter}.ogg")
-        };
-        let rel = sooth_vault::join(folder, &name);
-        let abs = root.join(&rel);
-        if !abs.exists() {
-            return (abs, rel);
-        }
-        counter += 1;
     }
 }
 
@@ -205,12 +186,36 @@ impl RecordingService {
         let Some(root) = current.destination.vault_root.clone() else {
             return Err("Cofre indisponível".into());
         };
-        let stem = format!("Recording {}", current.started_at.format("%Y%m%d%H%M%S"));
-        let (target, rel) = unique_target(&root, &current.destination.folder, &stem);
+        let id = sooth_recordings::new_id(current.started_at);
+        let mut session = sooth_recordings::Session::new(
+            &id,
+            if current.origin == Origin::Auto {
+                "auto"
+            } else {
+                "manual"
+            },
+            current.started_at,
+        );
+        session.duration_ms = duration.as_millis() as u64;
+        session.audio = vec![AUDIO_FILE.to_string()];
+        session.vault = Some(root.to_string_lossy().to_string());
+        session.markers = current
+            .markers
+            .iter()
+            .map(|(at, label)| sooth_recordings::Marker {
+                at_ms: at.as_millis() as u64,
+                label: label.clone(),
+            })
+            .collect();
+        let target = session.dir().join(AUDIO_FILE);
         let events = self.events.clone();
         std::thread::spawn(move || {
-            if let Some(parent) = target.parent() {
-                let _ = std::fs::create_dir_all(parent);
+            if let Err(err) = std::fs::create_dir_all(session.dir()) {
+                events.send(AppEvent::RecordingError(format!(
+                    "Não foi possível criar a pasta da gravação: {err}. O arquivo continua em {}",
+                    path.display()
+                )));
+                return;
             }
             let moved = std::fs::rename(&path, &target).is_ok()
                 || (std::fs::copy(&path, &target).is_ok() && {
@@ -219,7 +224,7 @@ impl RecordingService {
                 });
             if !moved {
                 events.send(AppEvent::RecordingError(format!(
-                    "Não foi possível mover a gravação para o cofre. O arquivo continua em {}",
+                    "Não foi possível mover a gravação. O arquivo continua em {}",
                     path.display()
                 )));
                 return;
@@ -227,15 +232,19 @@ impl RecordingService {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::remove_dir(dir);
             }
-            events.send(AppEvent::RecordingSaved(SavedRecording {
+            if let Err(err) = sooth_recordings::save(&session) {
+                events.send(AppEvent::RecordingError(format!(
+                    "Não foi possível salvar a gravação: {err}"
+                )));
+                return;
+            }
+            events.send(AppEvent::RecordingSaved(Box::new(SavedRecording {
                 vault_root: root,
-                rel_path: rel,
+                session,
                 origin: current.origin,
                 target_note: current.destination.active_note,
                 started_at: current.started_at,
-                duration,
-                markers: current.markers,
-            }));
+            })));
         });
         Ok(())
     }

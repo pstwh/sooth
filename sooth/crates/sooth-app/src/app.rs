@@ -122,6 +122,8 @@ pub struct App {
     pub review: crate::review::ReviewState,
     pub side_chat: crate::services::side_chat::SideChat,
     pub export: Option<crate::views::export::ExportState>,
+    pub sessions: Vec<sooth_recordings::Session>,
+    pub sessions_at: Option<Instant>,
 }
 
 pub fn now_local() -> chrono::DateTime<chrono::Local> {
@@ -205,6 +207,8 @@ impl App {
             review: Default::default(),
             side_chat: Default::default(),
             export: None,
+            sessions: Vec::new(),
+            sessions_at: None,
         };
         let requested = std::env::args().nth(1).filter(|a| Path::new(a).is_dir());
         if let Some(path) = requested
@@ -438,14 +442,8 @@ impl App {
             None => Destination::default(),
             Some(vault) => {
                 let active = self.active_path().filter(|p| p.ends_with(".md"));
-                let folder = if self.settings.audio.recordings_folder.trim().is_empty() {
-                    vault.attachment_folder(active.as_deref().unwrap_or(""))
-                } else {
-                    sooth_vault::normalize(&self.settings.audio.recordings_folder)
-                };
                 Destination {
                     vault_root: Some(vault.root.clone()),
-                    folder,
                     active_note: active,
                 }
             }
@@ -1206,7 +1204,10 @@ impl App {
                     self.left = LeftPanel::Search;
                     self.settings.left_open = true;
                 }
-                HostAction::OpenUrl(url) => media::open_url(&url),
+                HostAction::OpenUrl(url) => match sooth_recordings::id_from_url(&url) {
+                    Some(id) => self.open_recording(&id),
+                    None => media::open_url(&url),
+                },
                 HostAction::ResolveProposal { id, accepted, applied } => {
                     if accepted && !applied {
                         self.approve_proposal(&id);
@@ -1244,6 +1245,19 @@ impl App {
     }
 
     pub fn transcribe(&mut self, audio: &str) {
+        if let Some(id) = sooth_recordings::id_from_url(audio) {
+            let Some(path) = sooth_recordings::load(&id).and_then(|s| s.main_audio()) else {
+                self.error("O áudio desta gravação não está neste computador.");
+                return;
+            };
+            if self.transcription.enqueue(Job {
+                audio: audio.to_string(),
+                path,
+            }) {
+                self.notify("Transcrevendo a gravação");
+            }
+            return;
+        }
         let Some(vault) = &self.vault else {
             return;
         };
@@ -1386,31 +1400,19 @@ impl App {
         if vault.root != saved.vault_root {
             return;
         }
-        vault.refresh(&saved.rel_path);
-        let minutes = (saved.duration.as_secs() + 30) / 60;
-        let markers: Vec<String> = saved
-            .markers
-            .iter()
-            .map(|(at, label)| {
-                let seconds = at.as_secs();
-                let stamp = format!("{:02}:{:02}", seconds / 60, seconds % 60);
-                if label.is_empty() {
-                    format!("- [{stamp}] ")
-                } else {
-                    format!("- [{stamp}] {label}")
-                }
-            })
-            .collect();
+        let mut session = saved.session;
+        let minutes = session.minutes();
+        let markers = sooth_recordings::markers_block(&session.markers);
         let target = match (saved.origin, &saved.target_note) {
             (Origin::Manual, Some(note)) if vault.files.contains_key(note) => Some(note.clone()),
             _ => None,
         };
         let note_path = match target {
             Some(note) => {
-                let mut insert = vault.make_link(&saved.rel_path, &note, "", "", true);
+                let mut insert = session.link();
                 if !markers.is_empty() {
                     insert.push('\n');
-                    insert.push_str(&markers.join("\n"));
+                    insert.push_str(&markers);
                 }
                 self.insert_into_note(&note, &insert);
                 note
@@ -1423,29 +1425,21 @@ impl App {
                     "Gravação"
                 };
                 let stem = format!("{} {kind}", saved.started_at.format("%Y-%m-%d %H.%M"));
-                let Some(vault) = &mut self.vault else {
-                    return;
-                };
-                let link = vault.make_link(
-                    &saved.rel_path,
-                    &sooth_vault::join(&folder, &format!("{stem}.md")),
-                    "",
-                    "",
-                    true,
-                );
                 let mut content = format!(
-                    "---\ntags: [{}]\ndata: {}\nduracao: {minutes} min\n---\n# {kind} {}\n\n{link}\n",
+                    "---\ntags: [{}]\ndata: {}\nduracao: {minutes} min\ngravacao: {}\n---\n# {kind} {}\n\n{}\n",
                     if saved.origin == Origin::Auto {
                         "reuniao"
                     } else {
                         "gravacao"
                     },
                     saved.started_at.format("%Y-%m-%d %H:%M"),
+                    session.id,
                     saved.started_at.format("%d/%m/%Y %H:%M"),
+                    session.link(),
                 );
                 if !markers.is_empty() {
                     content.push_str("\n## Marcadores\n");
-                    content.push_str(&markers.join("\n"));
+                    content.push_str(&markers);
                     content.push('\n');
                 }
                 content.push_str("\n## Notas\n\n");
@@ -1458,6 +1452,11 @@ impl App {
                 }
             }
         };
+        session.note = Some(note_path.clone());
+        if let Err(err) = sooth_recordings::save(&session) {
+            self.error(format!("Não foi possível atualizar a gravação: {err}"));
+        }
+        self.invalidate_sessions();
         self.notify(format!(
             "Gravação de {minutes} min salva em {}",
             sooth_vault::stem_of(&note_path)
@@ -1467,11 +1466,90 @@ impl App {
             self.tabs.push(Tab::new(kind));
         }
         if self.settings.audio.auto_transcribe {
-            self.transcribe(&saved.rel_path);
+            self.transcribe(&format!("{}{}", sooth_recordings::LINK_PREFIX, session.id));
+        }
+    }
+
+    fn notes_linking(&self, id: &str) -> Vec<String> {
+        let Some(vault) = &self.vault else {
+            return Vec::new();
+        };
+        let needle = format!("{}{id}", sooth_recordings::LINK_PREFIX);
+        let mut notes: Vec<String> = vault
+            .notes
+            .iter()
+            .filter(|(_, n)| n.content.contains(&needle))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for tab in &self.tabs {
+            if let TabKind::Note(note) = &tab.kind
+                && note.text.contains(&needle)
+                && !notes.contains(&note.path)
+            {
+                notes.push(note.path.clone());
+            }
+        }
+        notes.sort();
+        notes
+    }
+
+    fn handle_session_transcribed(&mut self, id: &str, text: &str) {
+        let Some(mut session) = sooth_recordings::load(id) else {
+            self.error(format!("Gravação {id} não encontrada."));
+            return;
+        };
+        if let Err(err) = std::fs::write(session.dir().join(sooth_recordings::TRANSCRIPT_FILE), text) {
+            self.error(format!("Não foi possível salvar a transcrição: {err}"));
+        }
+        session.transcript = Some(sooth_recordings::TRANSCRIPT_FILE.to_string());
+        session.transcribed_at = Some(now_local().to_rfc3339());
+        let _ = sooth_recordings::save(&session);
+        self.invalidate_sessions();
+        let callout = sooth_recordings::transcript_callout(&session, text);
+        let needle = format!("{}{id}", sooth_recordings::LINK_PREFIX);
+        let mut notes = self.notes_linking(id);
+        if let Some(note) = session.note.clone()
+            && notes.contains(&note)
+        {
+            notes.retain(|n| n != &note);
+            notes.insert(0, note);
+        }
+        let Some(note_path) = notes.first().cloned() else {
+            self.notify("Transcrição salva junto da gravação (nenhuma nota aponta para ela).");
+            return;
+        };
+        let apply = |content: &str| sooth_recordings::insert_transcript(content, &needle, &callout);
+        for tab in &mut self.tabs {
+            if let TabKind::Note(note) = &mut tab.kind
+                && note.path == note_path
+            {
+                note.text = apply(&note.text);
+                note.edited_at = Some(Instant::now());
+                self.notify(format!(
+                    "Transcrição adicionada em {}",
+                    sooth_vault::stem_of(&note_path)
+                ));
+                return;
+            }
+        }
+        let Some(vault) = &mut self.vault else {
+            return;
+        };
+        let content = vault.read_text(&note_path).unwrap_or_default();
+        match vault.write_text(&note_path, &apply(&content)) {
+            Ok(()) => self.notify(format!(
+                "Transcrição adicionada em {}",
+                sooth_vault::stem_of(&note_path)
+            )),
+            Err(err) => self.error(err.to_string()),
         }
     }
 
     fn handle_transcribed(&mut self, audio: &str, text: &str) {
+        if let Some(id) = sooth_recordings::id_from_url(audio) {
+            self.handle_session_transcribed(&id, text);
+            return;
+        }
         let Some(vault) = &self.vault else {
             return;
         };
@@ -1776,7 +1854,7 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 AppEvent::RecordingChanged | AppEvent::TranscriptionProgress => {}
-                AppEvent::RecordingSaved(saved) => self.handle_recording_saved(saved),
+                AppEvent::RecordingSaved(saved) => self.handle_recording_saved(*saved),
                 AppEvent::RecordingDiscarded { seconds } => {
                     self.notify(format!("Gravação automática de {seconds}s descartada (curta demais)"))
                 }
@@ -1990,6 +2068,7 @@ impl eframe::App for App {
                                     | TabKind::Settings
                                     | TabKind::Graph(_)
                                     | TabKind::Recordings
+                                    | TabKind::Recording(_)
                                     | TabKind::History { .. }
                             )
                         );

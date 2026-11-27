@@ -1,21 +1,41 @@
+use std::time::{Duration, Instant};
+
 use egui::{Align, CursorIcon, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
 use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
-use sooth_vault::FileKind;
+use sooth_recordings::Session;
+use sooth_vault::{FileKind, Vault, parse};
 
 use crate::app::App;
 use crate::views::center::page_header;
 use crate::views::dialogs::Dialog;
+use crate::workspace::{Tab, TabKind};
 
-fn size_label(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
+const REFRESH: Duration = Duration::from_secs(10);
+
+pub fn size_label(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 * 1024 {
+        format!("{:.1} GB", bytes as f64 / 1024.0 / 1024.0 / 1024.0)
+    } else if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0)
     } else {
         format!("{} KB", bytes / 1024)
     }
 }
 
-fn transcribed(vault: &sooth_vault::Vault, audio: &str) -> bool {
+pub fn duration_label(ms: u64) -> String {
+    Session {
+        duration_ms: ms,
+        ..Default::default()
+    }
+    .duration_text()
+}
+
+pub fn url_of(id: &str) -> String {
+    format!("{}{id}", sooth_recordings::LINK_PREFIX)
+}
+
+fn legacy_transcribed(vault: &Vault, audio: &str) -> bool {
     let name = sooth_vault::name_of(audio);
     vault.backlinks_of(audio).iter().any(|b| {
         vault
@@ -25,15 +45,218 @@ fn transcribed(vault: &sooth_vault::Vault, audio: &str) -> bool {
     })
 }
 
-pub fn show(app: &mut App, ui: &mut Ui) {
+fn started_from_name(name: &str) -> Option<chrono::DateTime<chrono::Local>> {
+    let digits: String = name.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() < 14 {
+        return None;
+    }
+    let naive = chrono::NaiveDateTime::parse_from_str(&digits[..14], "%Y%m%d%H%M%S").ok()?;
+    naive.and_local_timezone(chrono::Local).single()
+}
+
+fn audio_duration_ms(path: &std::path::Path) -> u64 {
+    oggopus::OpusFileReader::open(path)
+        .map(|r| (r.duration_seconds() * 1000.0) as u64)
+        .unwrap_or(0)
+}
+
+impl App {
+    pub fn sessions(&mut self) -> Vec<Session> {
+        let stale = self.sessions_at.is_none_or(|at| at.elapsed() > REFRESH);
+        if stale {
+            self.sessions = match &self.vault {
+                Some(vault) => sooth_recordings::list_for(&vault.root),
+                None => Vec::new(),
+            };
+            self.sessions_at = Some(Instant::now());
+        }
+        self.sessions.clone()
+    }
+
+    pub fn invalidate_sessions(&mut self) {
+        self.sessions_at = None;
+        self.media.forget_sessions();
+    }
+
+    pub fn open_recording(&mut self, id: &str) {
+        self.home = None;
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| matches!(&t.kind, TabKind::Recording(r) if r.id == id))
+        {
+            self.active = index;
+            return;
+        }
+        let Some(session) = sooth_recordings::load(id) else {
+            self.error("Esta gravação não está neste computador.");
+            return;
+        };
+        let insert_at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        self.tabs.insert(
+            insert_at,
+            Tab::new(TabKind::Recording(Box::new(
+                crate::views::recording::RecordingTab::new(session),
+            ))),
+        );
+        self.active = insert_at;
+    }
+
+    pub fn trash_recording(&mut self, id: &str) {
+        match sooth_recordings::trash(id) {
+            Ok(path) => {
+                self.tabs
+                    .retain(|t| !matches!(&t.kind, TabKind::Recording(r) if r.id == id));
+                self.active = self.active.min(self.tabs.len().saturating_sub(1));
+                if self.media.player.as_ref().is_some_and(|(key, _)| key == &url_of(id)) {
+                    self.media.player = None;
+                }
+                self.invalidate_sessions();
+                self.notify(format!("Gravação movida para {}", path.display()));
+            }
+            Err(err) => self.error(format!("Não foi possível apagar a gravação: {err}")),
+        }
+    }
+
+    pub fn move_recording_out(&mut self, audio: &str) -> Result<String, String> {
+        let vault = self.vault.as_ref().ok_or("Nenhum cofre aberto")?;
+        let abs = vault.abs(audio);
+        if !abs.exists() {
+            return Err(format!("{audio} não existe"));
+        }
+        let name = sooth_vault::name_of(audio).to_string();
+        let from_name = started_from_name(&name);
+        let started = from_name
+            .or_else(|| {
+                std::fs::metadata(&abs)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .map(chrono::DateTime::<chrono::Local>::from)
+            })
+            .unwrap_or_else(crate::app::now_local);
+        let id = sooth_recordings::new_id(started);
+        let mut session = Session::new(&id, "manual", started);
+        if from_name.is_none() {
+            session.title = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(&name).to_string();
+        }
+        let extension = abs
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_else(|| "ogg".into());
+        let file = format!("audio.{extension}");
+        session.audio = vec![file.clone()];
+        session.vault = Some(vault.root.to_string_lossy().to_string());
+        session.duration_ms = audio_duration_ms(&abs);
+        let link = session.link();
+        let mut rewrites: Vec<(String, String)> = Vec::new();
+        let mut transcript = None;
+        let mut sources: Vec<String> = vault.backlinks_of(audio).iter().map(|b| b.source.clone()).collect();
+        sources.sort();
+        sources.dedup();
+        for source in &sources {
+            let content = self
+                .tabs
+                .iter()
+                .find_map(|t| match &t.kind {
+                    TabKind::Note(n) if &n.path == source => Some(n.text.clone()),
+                    _ => None,
+                })
+                .or_else(|| vault.read_text(source).ok())
+                .unwrap_or_default();
+            let mut changed = false;
+            let mut lines: Vec<String> = content.split('\n').map(str::to_string).collect();
+            for (index, line) in lines.iter_mut().enumerate() {
+                let mut found = Vec::new();
+                parse::links_in_line(line, index, &mut found);
+                for link_found in found.iter().rev() {
+                    if !link_found.embed || vault.resolve(&link_found.target, source).as_deref() != Some(audio) {
+                        continue;
+                    }
+                    line.replace_range(link_found.start..link_found.end, &link);
+                    changed = true;
+                    if transcript.is_none() {
+                        transcript = sooth_recordings::extract_transcript(&content, index);
+                    }
+                }
+            }
+            if changed {
+                if session.note.is_none() {
+                    session.note = Some(source.clone());
+                }
+                rewrites.push((source.clone(), lines.join("\n")));
+            }
+        }
+        sooth_recordings::move_file(&abs, &session.dir().join(&file)).map_err(|e| e.to_string())?;
+        if let Some(text) = &transcript {
+            let _ = std::fs::write(session.dir().join(sooth_recordings::TRANSCRIPT_FILE), text);
+            session.transcript = Some(sooth_recordings::TRANSCRIPT_FILE.to_string());
+        }
+        sooth_recordings::save(&session).map_err(|e| e.to_string())?;
+        for (path, content) in rewrites {
+            let mut in_tab = false;
+            for tab in &mut self.tabs {
+                if let TabKind::Note(note) = &mut tab.kind
+                    && note.path == path
+                {
+                    note.text = content.clone();
+                    note.edited_at = Some(Instant::now());
+                    in_tab = true;
+                }
+            }
+            if !in_tab
+                && let Some(vault) = &mut self.vault
+                && let Err(err) = vault.write_text(&path, &content)
+            {
+                self.error(err.to_string());
+            }
+        }
+        if let Some(vault) = &mut self.vault {
+            vault.forget(audio);
+        }
+        self.tabs.retain(|t| t.path() != Some(audio));
+        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        self.invalidate_sessions();
+        Ok(id)
+    }
+
+    pub fn move_all_recordings_out(&mut self, audios: Vec<String>) {
+        let mut moved = 0;
+        let mut failed = Vec::new();
+        for audio in audios {
+            match self.move_recording_out(&audio) {
+                Ok(_) => moved += 1,
+                Err(err) => failed.push(format!("{}: {err}", sooth_vault::name_of(&audio))),
+            }
+        }
+        if failed.is_empty() {
+            self.notify(format!("{moved} gravações movidas para fora do cofre"));
+        } else {
+            self.error(format!(
+                "{moved} movidas, {} falharam: {}",
+                failed.len(),
+                failed.join("; ")
+            ));
+        }
+    }
+}
+
+enum Action {
+    Open(String),
+    OpenNote(String),
+    Transcribe(String),
+    Trash(String),
+    MoveOut(String),
+    MoveAllOut(Vec<String>),
+    TranscribeMany(Vec<String>),
+}
+
+fn header(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    let filter_id = ui.scope_id().with("recordings-filter");
-    let mut filter = ui.data(|d| d.get_temp::<String>(filter_id)).unwrap_or_default();
     ui.horizontal(|ui| {
         page_header(
             ui,
             "Gravações",
-            "Áudios do cofre. As gravações entram na nota aberta ou viram uma nota de reunião.",
+            "Áudio e telas ficam neste computador, fora do cofre. A transcrição vai para a nota.",
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if app.recording.is_idle() {
@@ -58,34 +281,180 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+
+fn session_row(app: &mut App, ui: &mut Ui, session: &Session, busy: bool, actions: &mut Vec<Action>) {
+    let palette = Palette::of(ui.ctx());
+    let url = url_of(&session.id);
+    let local = session.main_audio();
+    Frame::new()
+        .fill(palette.well)
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let (title_clicked, _) = egui::containers::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    let title = if session.title.trim().is_empty() {
+                        session
+                            .started()
+                            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                            .unwrap_or_else(|| session.id.clone())
+                    } else {
+                        session.title.clone()
+                    };
+                    ui.add(
+                        egui::Label::new(RichText::new(title).font(theme::semibold(13.5)).color(palette.text))
+                            .truncate()
+                            .sense(Sense::click()),
+                    )
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+                },
+                |ui| {
+                    if widgets::icon_button(ui, icons::TRASH, "Apagar").clicked() {
+                        actions.push(Action::Trash(session.id.clone()));
+                    }
+                    if widgets::icon_button(ui, icons::ARROW_SQUARE_OUT, "Abrir").clicked() {
+                        actions.push(Action::Open(session.id.clone()));
+                    }
+                    if busy {
+                        ui.add(egui::Spinner::new().size(14.0));
+                    } else if local.is_some()
+                        && widgets::Button::new(if session.transcript.is_some() {
+                            "Transcrever de novo"
+                        } else {
+                            "Transcrever"
+                        })
+                        .icon(icons::TEXT_ALIGN_LEFT)
+                        .small()
+                        .show(ui)
+                        .clicked()
+                    {
+                        actions.push(Action::Transcribe(url.clone()));
+                    }
+                    if session.transcript.is_some() {
+                        widgets::chip(ui, "transcrita", palette.green, palette.soft(palette.green));
+                    }
+                    if session.origin == "auto" {
+                        widgets::chip(ui, "reunião", palette.accent, palette.soft(palette.accent));
+                    }
+                    if !session.frames.is_empty() {
+                        ui.label(
+                            RichText::new(format!("{} {}", icons::MONITOR, session.frames.len()))
+                                .font(theme::mono(11.5))
+                                .color(palette.text_tertiary),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(duration_label(session.duration_ms))
+                            .font(theme::mono(11.5))
+                            .color(palette.text_tertiary),
+                    );
+                },
+            );
+            if title_clicked {
+                actions.push(Action::Open(session.id.clone()));
+            }
+            ui.add_space(4.0);
+            match &local {
+                Some(audio) => {
+                    let width = ui.available_width();
+                    app.media
+                        .audio_widget_labeled(ui, &url, audio, width, &session.duration_text());
+                }
+                None => {
+                    ui.label(
+                        RichText::new("O áudio desta gravação está em outro computador.")
+                            .font(theme::regular(12.0))
+                            .color(palette.text_tertiary),
+                    );
+                }
+            }
+            if let Some(note) = &session.note
+                && app.vault.as_ref().is_some_and(|v| v.files.contains_key(note))
+            {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(icons::LINK)
+                            .font(theme::regular(12.0))
+                            .color(palette.text_tertiary),
+                    );
+                    if ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(sooth_vault::stem_of(note))
+                                    .font(theme::regular(12.5))
+                                    .color(palette.accent),
+                            )
+                            .sense(Sense::click()),
+                        )
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::OpenNote(note.clone()));
+                    }
+                });
+            }
+        });
+    ui.add_space(8.0);
+}
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let filter_id = ui.scope_id().with("recordings-filter");
+    let mut filter = ui.data(|d| d.get_temp::<String>(filter_id)).unwrap_or_default();
+    header(app, ui);
     ui.add_space(10.0);
+    if app.vault.is_none() {
+        return;
+    }
+    let needle = filter.to_lowercase();
+    let sessions: Vec<Session> = app
+        .sessions()
+        .into_iter()
+        .filter(|s| {
+            needle.is_empty()
+                || s.title.to_lowercase().contains(&needle)
+                || s.id.contains(&needle)
+                || s.note.as_deref().is_some_and(|n| n.to_lowercase().contains(&needle))
+        })
+        .collect();
     let Some(vault) = &app.vault else {
         return;
     };
-    let mut audios: Vec<(String, Option<std::time::SystemTime>, u64)> = vault
+    let legacy: Vec<String> = vault
         .files
         .iter()
-        .filter(|(path, entry)| entry.kind == FileKind::Audio && path.to_lowercase().contains(&filter.to_lowercase()))
-        .map(|(path, entry)| (path.clone(), entry.modified, entry.size))
+        .filter(|(path, entry)| entry.kind == FileKind::Audio && path.to_lowercase().contains(&needle))
+        .map(|(path, _)| path.clone())
         .collect();
-    audios.sort_by_key(|a| std::cmp::Reverse(a.1));
-    let pending: Vec<String> = audios
+    let pending: Vec<String> = sessions
         .iter()
-        .filter(|(path, _, _)| crate::media::is_opus(&vault.abs(path)) && !transcribed(vault, path))
-        .map(|(p, _, _)| p.clone())
+        .filter(|s| s.transcript.is_none() && s.has_media())
+        .map(|s| url_of(&s.id))
         .collect();
+    let total_bytes: u64 = sessions.iter().map(Session::media_bytes).sum();
+    let mut actions = Vec::new();
     ui.horizontal(|ui| {
         widgets::search_field(ui, "recordings-search", &mut filter, "Filtrar gravações", 260.0);
         ui.label(
             RichText::new(format!(
-                "{} gravações · {} sem transcrição",
-                audios.len(),
-                pending.len()
+                "{} gravações · {} sem transcrição · {}",
+                sessions.len(),
+                pending.len(),
+                size_label(total_bytes)
             ))
             .font(theme::regular(12.0))
             .color(palette.text_secondary),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::icon_button(ui, icons::FOLDER_OPEN, "Abrir a pasta das gravações").clicked() {
+                let _ = std::fs::create_dir_all(sooth_recordings::root());
+                crate::media::open_external(&sooth_recordings::root());
+            }
             if !pending.is_empty()
                 && widgets::Button::new("Transcrever pendentes")
                     .icon(icons::TEXT_ALIGN_LEFT)
@@ -93,26 +462,86 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     .show(ui)
                     .clicked()
             {
-                for audio in pending.clone() {
-                    app.transcribe(&audio);
-                }
+                actions.push(Action::TranscribeMany(pending.clone()));
             }
         });
     });
     ui.data_mut(|d| d.insert_temp(filter_id, filter));
     ui.add_space(8.0);
     let status = app.transcription.status();
-    let Some(vault) = &app.vault else {
-        return;
-    };
-    let mut transcribe = None;
-    let mut open = None;
-    let mut delete = None;
     ScrollArea::vertical()
         .id_salt("recordings")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if audios.is_empty() {
+            if !legacy.is_empty()
+                && let Some(vault) = &app.vault
+            {
+                Frame::new()
+                    .fill(palette.soft(palette.orange))
+                    .corner_radius(12)
+                    .inner_margin(Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        egui::containers::Sides::new().shrink_left().wrap().show(
+                            ui,
+                            |ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {} áudios ainda estão dentro do cofre",
+                                        icons::WARNING,
+                                        legacy.len()
+                                    ))
+                                    .font(theme::semibold(13.0))
+                                    .color(palette.text),
+                                );
+                            },
+                            |ui| {
+                                if widgets::Button::primary("Mover todos para fora do cofre")
+                                    .small()
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    actions.push(Action::MoveAllOut(legacy.clone()));
+                                }
+                            },
+                        );
+                        ui.label(
+                            RichText::new(
+                                "O áudio vai para a pasta de gravações deste computador; a nota troca o embed \
+                                 pelo link da gravação e mantém a transcrição.",
+                            )
+                            .font(theme::regular(12.0))
+                            .color(palette.text_secondary),
+                        );
+                        ui.add_space(4.0);
+                        for audio in &legacy {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(sooth_vault::name_of(audio))
+                                        .font(theme::regular(12.5))
+                                        .color(palette.text),
+                                );
+                                if legacy_transcribed(vault, audio) {
+                                    widgets::chip(ui, "transcrita", palette.green, palette.soft(palette.green));
+                                }
+                                if ui
+                                    .add(
+                                        egui::Label::new(
+                                            RichText::new("mover").font(theme::regular(12.0)).color(palette.accent),
+                                        )
+                                        .sense(Sense::click()),
+                                    )
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    actions.push(Action::MoveOut(audio.clone()));
+                                }
+                            });
+                        }
+                    });
+                ui.add_space(10.0);
+            }
+            if sessions.is_empty() {
                 widgets::empty_state(
                     ui,
                     icons::WAVEFORM,
@@ -120,106 +549,43 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     "Use o botão Gravar ou ligue a gravação automática em Ajustes.",
                 );
             }
-            for (path, modified, size) in &audios {
-                let abs = vault.abs(path);
-                let notes: Vec<String> = {
-                    let mut list: Vec<String> = vault.backlinks_of(path).iter().map(|b| b.source.clone()).collect();
-                    list.dedup();
-                    list
-                };
-                let done = transcribed(vault, path);
-                let busy = status.current.as_deref() == Some(path.as_str()) || status.pending.contains(path);
-                Frame::new()
-                    .fill(palette.well)
-                    .corner_radius(12)
-                    .inner_margin(Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::containers::Sides::new().shrink_left().truncate().show(
-                            ui,
-                            |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(sooth_vault::name_of(path))
-                                            .font(theme::semibold(13.5))
-                                            .color(palette.text),
-                                    )
-                                    .truncate(),
-                                );
-                            },
-                            |ui| {
-                                if widgets::icon_button(ui, icons::TRASH, "Apagar").clicked() {
-                                    delete = Some(path.clone());
-                                }
-                                if busy {
-                                    ui.add(egui::Spinner::new().size(14.0));
-                                } else if crate::media::is_opus(&abs)
-                                    && widgets::Button::new(if done { "Transcrever de novo" } else { "Transcrever" })
-                                        .icon(icons::TEXT_ALIGN_LEFT)
-                                        .small()
-                                        .show(ui)
-                                        .clicked()
-                                {
-                                    transcribe = Some(path.clone());
-                                }
-                                if done {
-                                    widgets::chip(ui, "transcrita", palette.green, palette.soft(palette.green));
-                                }
-                                ui.label(
-                                    RichText::new(size_label(*size))
-                                        .font(theme::mono(11.5))
-                                        .color(palette.text_tertiary),
-                                );
-                                if let Some(modified) = modified {
-                                    let date: chrono::DateTime<chrono::Local> = (*modified).into();
-                                    ui.label(
-                                        RichText::new(date.format("%d/%m/%Y %H:%M").to_string())
-                                            .font(theme::mono(11.5))
-                                            .color(palette.text_tertiary),
-                                    );
-                                }
-                            },
-                        );
-                        ui.add_space(4.0);
-                        let width = ui.available_width();
-                        app.media.audio_widget(ui, path, &abs, width);
-                        if !notes.is_empty() {
-                            ui.add_space(4.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(icons::LINK)
-                                        .font(theme::regular(12.0))
-                                        .color(palette.text_tertiary),
-                                );
-                                for note in &notes {
-                                    if ui
-                                        .add(
-                                            egui::Label::new(
-                                                RichText::new(sooth_vault::stem_of(note))
-                                                    .font(theme::regular(12.5))
-                                                    .color(palette.accent),
-                                            )
-                                            .sense(Sense::click()),
-                                        )
-                                        .on_hover_cursor(CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
-                                        open = Some(note.clone());
-                                    }
-                                }
-                            });
-                        }
-                    });
-                ui.add_space(8.0);
+            let mut last_day = String::new();
+            for session in &sessions {
+                let day = session
+                    .started()
+                    .map(crate::views::recording::day_label)
+                    .unwrap_or_default();
+                if day != last_day {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(&day)
+                            .font(theme::semibold(12.0))
+                            .color(palette.text_secondary),
+                    );
+                    ui.add_space(4.0);
+                    last_day = day;
+                }
+                let url = url_of(&session.id);
+                let busy = status.current.as_deref() == Some(url.as_str()) || status.pending.contains(&url);
+                session_row(app, ui, session, busy, &mut actions);
             }
         });
-    if let Some(path) = transcribe {
-        app.transcribe(&path);
-    }
-    if let Some(path) = open {
-        app.open_path(&path, false);
-    }
-    if let Some(path) = delete {
-        app.dialog = Some(Dialog::ConfirmDelete(path));
+    for action in actions {
+        match action {
+            Action::Open(id) => app.open_recording(&id),
+            Action::OpenNote(path) => app.open_path(&path, false),
+            Action::Transcribe(url) => app.transcribe(&url),
+            Action::TranscribeMany(urls) => {
+                for url in urls {
+                    app.transcribe(&url);
+                }
+            }
+            Action::Trash(id) => app.dialog = Some(Dialog::ConfirmDeleteRecording(id)),
+            Action::MoveOut(audio) => match app.move_recording_out(&audio) {
+                Ok(_) => app.notify(format!("{} movida para fora do cofre", sooth_vault::name_of(&audio))),
+                Err(err) => app.error(err),
+            },
+            Action::MoveAllOut(audios) => app.move_all_recordings_out(audios),
+        }
     }
 }
