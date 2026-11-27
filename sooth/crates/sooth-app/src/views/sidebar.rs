@@ -248,6 +248,7 @@ enum TreeAction {
     Plugin(usize, String, String),
     Reveal(String),
     Mention(String, bool),
+    ExportPdf(String),
     OpenMarkdown(String),
     Palette(PaletteState),
 }
@@ -399,6 +400,7 @@ fn explorer(app: &mut App, ui: &mut Ui) {
                 app.explorer.selected = Some(folder);
                 commands::run_plugin(app, plugin, &id);
             }
+            TreeAction::ExportPdf(path) => crate::views::export::open(app, &path),
             TreeAction::Mention(path, folder) => {
                 let reference =
                     crate::views::assistant::mention(&if folder { format!("{path}/") } else { path.clone() });
@@ -672,6 +674,13 @@ fn row(ui: &mut Ui, path: &str, depth: usize, is_folder: bool, open: bool, cx: &
         if widgets::menu_item(ui, icons::FOLDER_OPEN, "Mover para…", false) {
             cx.actions
                 .push(TreeAction::Palette(PaletteState::move_file(path.to_string())));
+        }
+        if !is_folder
+            && path.ends_with(".md")
+            && !path.ends_with(".excalidraw.md")
+            && widgets::menu_item(ui, icons::FILE_PDF, "Exportar PDF…", false)
+        {
+            cx.actions.push(TreeAction::ExportPdf(path.to_string()));
         }
         if widgets::menu_item(ui, icons::COPY, "Copiar caminho", false) {
             ui.ctx().copy_text(path.to_string());

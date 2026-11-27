@@ -34,7 +34,7 @@ eframe = { version = "=0.37.0", default-features = false, features = ["accesskit
 egui = { version = "=0.37.0", default-features = false, features = ["bytemuck", "default_fonts"] }
 regex = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
-pulldown-cmark = { version = "0.13", default-features = false, features = ["simd"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["simd", "html"] }
 walkdir = "2"
 notify = "8"
 libloading = "0.8"

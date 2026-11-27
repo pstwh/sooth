@@ -140,6 +140,12 @@ pub const BUILTINS: &[Builtin] = &[
         keys: Some((CMD_SHIFT, Key::A)),
     },
     Builtin {
+        id: "export-pdf",
+        name: "Exportar a nota como PDF",
+        icon: icons::FILE_PDF,
+        keys: None,
+    },
+    Builtin {
         id: "refresh-vault",
         name: "Atualizar os arquivos do cofre (recarregar do disco)",
         icon: icons::ARROW_CLOCKWISE,
@@ -502,6 +508,10 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
         "connections" => app.home = Some(crate::app::Home::Connections),
         "briefing" => crate::views::briefing::toggle(app),
         "refresh-vault" => app.refresh_vault(),
+        "export-pdf" => match app.active_path() {
+            Some(path) => crate::views::export::open(app, &path),
+            None => app.error("Abra uma nota para exportar"),
+        },
         "mention-note" => {
             crate::views::assistant::mention_active_note(app);
             app.home = Some(crate::app::Home::Assistant);

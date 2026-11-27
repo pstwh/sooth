@@ -104,6 +104,7 @@ pub enum Request {
     Bookmark(String),
     History(String),
     Reveal(String),
+    ExportPdf(String),
 }
 
 impl NoteTab {
@@ -514,6 +515,9 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 }
                 if widgets::menu_item(ui, icons::GIT_COMMIT, "Histórico de versões", false) {
                     cx.requests.push(Request::History(tab.path.clone()));
+                }
+                if widgets::menu_item(ui, icons::FILE_PDF, "Exportar PDF…", false) {
+                    cx.requests.push(Request::ExportPdf(tab.path.clone()));
                 }
                 if widgets::menu_item(ui, icons::COPY, "Copiar caminho", false) {
                     ui.ctx().copy_text(tab.path.clone());

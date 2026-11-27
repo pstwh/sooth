@@ -199,6 +199,12 @@ pub struct AppSettings {
     pub assistant_command: String,
     pub briefing: bool,
     pub briefing_dismissed: String,
+    pub pdf_style: String,
+    pub pdf_size: String,
+    pub pdf_landscape: bool,
+    pub pdf_title: bool,
+    pub pdf_open: bool,
+    pub pdf_dir: String,
 }
 
 impl Default for AppSettings {
@@ -231,6 +237,12 @@ impl Default for AppSettings {
             assistant_command: String::new(),
             briefing: true,
             briefing_dismissed: String::new(),
+            pdf_style: "padrao".into(),
+            pdf_size: "A4".into(),
+            pdf_landscape: false,
+            pdf_title: true,
+            pdf_open: true,
+            pdf_dir: String::new(),
         }
     }
 }

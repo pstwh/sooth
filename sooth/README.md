@@ -35,6 +35,20 @@ Arquivos e pastas que começam com `.` são ignorados no índice, como no Obsidi
 - Mudanças feitas fora do sooth (Obsidian aberto, sync, editor externo) aparecem na hora: o índice é atualizado e as notas abertas são recarregadas.
 - Tema claro, escuro ou do sistema, tamanho da fonte (Ctrl+= e Ctrl+-), largura de leitura, bandeja do sistema.
 
+## Exportar PDF
+
+No menu "⋯" da nota, no menu de contexto do explorador ou na paleta ("Exportar a nota como PDF"). A janela permite escolher o estilo, o tamanho da página (A4, Carta, A3, A5), a orientação, incluir o título e abrir o PDF depois; "Ver no navegador" mostra a prévia antes de salvar.
+
+O markdown vira HTML com as mesmas classes do modo de leitura do Obsidian (`.markdown-preview-view`, `.markdown-rendered`, callouts, embeds, tags, tarefas), e o PDF é gerado por um navegador baseado no Chromium (Chrome, Chromium, Brave, Edge ou Vivaldi; `SOOTH_PDF_BROWSER` força um caminho), que respeita `@page` (margens, tamanho e numeração com `@bottom-right`). Diagramas Mermaid e fórmulas usam mermaid.js e KaTeX via CDN.
+
+Estilos são arquivos CSS, e qualquer snippet CSS do Obsidian funciona sem mudanças:
+
+- `~/.config/sooth/styles/*.css`: estilos seus, disponíveis em todos os cofres ("+" na janela cria um a partir de um modelo);
+- `.sooth/styles/*.css` dentro do cofre: estilos do cofre, que vão junto no sync;
+- `.obsidian/snippets/*.css`: os snippets do Obsidian do cofre.
+
+O estilo "Padrão" é embutido. O último estilo e as opções de página ficam salvos.
+
 ## Áudio
 
 O mesmo motor da aplicação legada (PulseAudio no Linux, WASAPI no Windows, OGG Opus):

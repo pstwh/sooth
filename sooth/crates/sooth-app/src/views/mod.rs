@@ -5,6 +5,7 @@ pub mod chat;
 pub mod conflicts;
 pub mod connections;
 pub mod dialogs;
+pub mod export;
 pub mod git;
 pub mod graph;
 pub mod palette;

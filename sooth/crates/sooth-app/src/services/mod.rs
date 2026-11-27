@@ -1,6 +1,7 @@
 pub mod briefing;
 pub mod connections;
 pub mod mcp_http;
+pub mod pdf;
 pub mod recording;
 pub mod side_chat;
 pub mod sync;

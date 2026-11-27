@@ -121,6 +121,7 @@ pub struct App {
     pub briefing_ui: crate::views::briefing::BriefingUi,
     pub review: crate::review::ReviewState,
     pub side_chat: crate::services::side_chat::SideChat,
+    pub export: Option<crate::views::export::ExportState>,
 }
 
 pub fn now_local() -> chrono::DateTime<chrono::Local> {
@@ -203,6 +204,7 @@ impl App {
             briefing_ui: Default::default(),
             review: Default::default(),
             side_chat: Default::default(),
+            export: None,
         };
         let requested = std::env::args().nth(1).filter(|a| Path::new(a).is_dir());
         if let Some(path) = requested
@@ -1136,6 +1138,7 @@ impl App {
                 Request::Delete(path) => self.dialog = Some(dialogs::Dialog::ConfirmDelete(path)),
                 Request::Bookmark(path) => self.toggle_bookmark(&path),
                 Request::History(path) => self.open_history(&path),
+                Request::ExportPdf(path) => crate::views::export::open(self, &path),
                 Request::Reveal(path) => {
                     if let Some(vault) = &self.vault {
                         media::open_external(&vault.abs(sooth_vault::parent_of(&path)));
@@ -1935,6 +1938,7 @@ impl eframe::App for App {
         crate::views::briefing::tick(self, ctx);
         self.poll_proposals(false);
         self.side_chat.poll();
+        crate::views::export::poll(self);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             if self.settings.keep_in_tray && self.tray.as_ref().is_some_and(TrayHandle::alive) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1998,6 +2002,7 @@ impl eframe::App for App {
         });
         palette::show(self, &ctx);
         dialogs::show(self, &ctx);
+        crate::views::export::show(self, &ctx);
         self.process_requests();
         self.process_actions();
         self.toasts(&ctx);
