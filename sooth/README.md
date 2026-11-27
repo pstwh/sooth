@@ -49,14 +49,36 @@ Estilos são arquivos CSS, e qualquer snippet CSS do Obsidian funciona sem mudan
 
 O estilo "Padrão" é embutido. O último estilo e as opções de página ficam salvos.
 
-## Áudio
+## Gravações
 
-O mesmo motor da aplicação legada (PulseAudio no Linux, WASAPI no Windows, OGG Opus):
+O mesmo motor da aplicação legada (PulseAudio no Linux, WASAPI no Windows, OGG Opus, captura de tela X11/Wayland/Windows):
 
-- Gravar (botão vermelho na faixa de ícones à esquerda ou Ctrl+Shift+R) grava microfone e áudio do sistema. A gravação é salva no cofre como `Recording AAAAMMDDHHmmss.ogg` (pasta de anexos ou a pasta escolhida em Ajustes > Áudio) e entra como `![[Recording ....ogg]]` no cursor da nota que estava aberta. Marcadores (Ctrl+Shift+K) viram linhas `- [mm:ss]` logo abaixo.
-- Gravação automática: quando outro app usa o microfone (uma reunião), o sooth grava e, ao terminar, cria uma nota em `Reuniões/` com data, duração, o áudio e espaço para notas. Gravações curtas demais são descartadas.
-- Transcrição pelo `sooth-asr-server` ou localmente com llama.cpp + Qwen3-ASR. O texto entra na nota logo abaixo do áudio como um callout recolhido `> [!transcript]- Transcrição · arquivo.ogg`, com marcações `[mm:ss]`, e fica pesquisável. Dá para transcrever automaticamente ao terminar cada gravação.
-- Gravações (ícone de onda na faixa de ícones): todos os áudios do cofre com forma de onda, player, notas onde aparecem, status de transcrição e "Transcrever pendentes".
+- **Áudio e telas ficam fora do cofre**, em `~/.local/share/sooth/recordings/<id>/` (`session.json`, `audio.ogg`, `frames/*.webp`, `transcript.md`), só no computador que gravou. No cofre fica só a nota, com um link `[Gravação 27/11/2026 10:00 · 42 min](sooth://recording/<id>)` que o sooth mostra como cartão com player, e a transcrição. No Obsidian o link aparece como link comum; num computador sem o áudio o cartão avisa e a transcrição continua na nota.
+- **Gravar** (botão vermelho na faixa de ícones ou Ctrl+Shift+R) grava microfone e áudio do sistema e insere o link na nota aberta; marcadores (Ctrl+Shift+K) viram linhas `- [mm:ss]` logo abaixo.
+- **Gravação automática**: quando outro app usa o microfone (uma reunião), o sooth grava e, ao terminar, cria uma nota em `Reuniões/`. Gravações curtas demais são descartadas.
+- **Captura de tela**: durante a gravação o sooth salva a tela quando ela muda (detecção de mudança, WebP). Em Ajustes > Áudio há chaves separadas para as reuniões (automáticas) e para as gravações manuais. No Wayland o sistema pergunta na primeira vez quais telas compartilhar e o sooth guarda a permissão.
+- **Transcrição** pelo `sooth-asr-server` ou localmente com llama.cpp + Qwen3-ASR. O texto vai para `transcript.md` da gravação e para a nota, num callout recolhido `> [!transcript]-` logo abaixo do link, com marcações `[mm:ss]`.
+- **Gravações** (ícone de onda): lista por dia com player, duração, telas, status de transcrição e "Transcrever pendentes". Clicar abre a gravação: player, a tela de cada momento sincronizada com o áudio (miniaturas clicáveis), marcadores e a transcrição clicável por tempo. Apagar move a gravação para `recordings/.trash`.
+- **Áudios antigos dentro do cofre**: a tela de Gravações oferece "Mover todos para fora do cofre", que leva o áudio para a pasta de gravações, troca o `![[...ogg]]` da nota pelo link e guarda a transcrição que já existia.
+- Se um card do kanban estiver com o cronômetro ligado, a gravação fica associada a ele.
+
+## Kanban com tempo
+
+O plugin Kanban (formato do Obsidian Kanban) tem cronômetro por card: ▶ no card (ou no menu de contexto) inicia, ■ para. Só um card fica ativo por vez; ele aparece no cabeçalho do quadro e no painel esquerdo, e continua contando com o app fechado. Cada card ganha um id de bloco do Obsidian no fim da linha (`^s1a2b3c`, escondido na visualização) para o tempo continuar ligado a ele mesmo se o texto mudar.
+
+O tempo fica em `.sooth/time/<computador>/AAAA-MM.jsonl` dentro do cofre (um arquivo por computador, então o sync não gera conflito). "Detalhes e tempo" no menu do card mostra o total, os períodos e as gravações ligadas ao card. A primeira tag do card vira o projeto do período.
+
+## Importar da aplicação legada
+
+Ajustes > Áudio > "Importar da aplicação legada" (ou a paleta) lê o banco da aplicação legada a partir de uma cópia, sem nunca alterar o original:
+
+- cada gravação vira uma nota de reunião com marcadores, card e projeto no frontmatter e a transcrição (os canais "Você" e "Outros" intercalados por tempo);
+- áudio e telas continuam nos arquivos da aplicação legada (ou são copiados para a pasta de gravações, se preferir);
+- os cards viram o quadro `Aplicação legada.md` (colunas, tags, descrição e arquivados) e o histórico de tempo de cada card entra no registro de tempo;
+- rodar de novo só traz o que ainda não foi importado.
+
+
+
 
 ## Sincronização com o GitHub
 
@@ -72,7 +94,9 @@ Funciona como o plugin obsidian-git, usando o `git` do sistema (as chaves SSH e 
 
 Plugins são bibliotecas Rust carregadas em tempo de execução (veja `../sooth-plugins/README.md`). Eles podem abrir tipos de arquivo (por sufixo ou por chave do frontmatter), registrar comandos na paleta, no menu "Novo" e na faixa de ícones, desenhar embeds `![[...]]` e blocos de código nas notas, adicionar painéis ao painel direito e ter tela de ajustes. O app recusa plugins compilados com uma ABI diferente em vez de travar. Ajustes > Plugins lista os plugins, liga e desliga cada um e mostra os que não carregaram e por quê.
 
-Plugins incluídos: Excalidraw, Kanban e Canvas.
+Plugins também podem ter páginas próprias, abertas como abas a partir da faixa de ícones ou da paleta.
+
+Plugins incluídos: Excalidraw, Kanban (com cronômetro) e Canvas.
 
 O botão ↻ no cabeçalho de Arquivos (ou "Atualizar os arquivos do cofre" na paleta) relê o cofre do disco sem fechar as abas, útil depois de mudanças feitas por fora (sync, outro editor).
 
@@ -118,7 +142,9 @@ Sem `--vault`, usa a variável `SOOTH_VAULT` ou o último cofre aberto no sooth 
 | `daily_note` | Nota diária de um dia, criada com o modelo se faltar |
 | `remember` | Captura rápida: `- HH:mm texto #tags` em `## Capturas` da nota diária |
 | `list_tasks` / `toggle_task` | Tarefas do cofre (com data `📅 AAAA-MM-DD` ou `@{AAAA-MM-DD}`) e marcar/desmarcar |
-| `list_recordings` / `get_transcript` | Gravações, notas onde aparecem, se já foram transcritas e o texto da transcrição |
+| `list_recordings` / `get_transcript` | Gravações (dentro e fora do cofre), notas que as citam, se já foram transcritas e o texto da transcrição |
+| `recording_screens` | Telas capturadas numa gravação, com o momento e o caminho do arquivo para o assistente abrir |
+| `time_report` | O que foi feito dia a dia: tempo por card e projeto e as gravações de cada dia |
 | `list_bookmarks` | Favoritos |
 | `unresolved_links` | Links para notas que ainda não existem (ideias pendentes) |
 
@@ -149,7 +175,7 @@ Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pst
 
 ## Build
 
-Requer Rust 1.88+, cmake e, no Linux, `libpulse` e `git`.
+Requer Rust 1.88+, cmake e, no Linux, `libpulse`, `libpipewire` e `clang` (captura de tela no Wayland) e `git`.
 
 ```bash
 make build          # app, sooth-asr-server e plugins (um único workspace Cargo)
@@ -170,6 +196,9 @@ sooth/crates/
   sooth-vault/       índice do cofre: parser, links, backlinks, tags, busca, renomear com atualização de links, configs do Obsidian
   sooth-sync/        sincronização git compatível com o obsidian-git
   sooth-audio/       captura, mixer, detecção de microfone em uso e player (da aplicação legada)
+  sooth-screen/      captura de tela durante as gravações: X11, Wayland (portal + PipeWire) e Windows (da aplicação legada)
+  sooth-recordings/  gravações fora do cofre: sessões, links sooth://recording e transcrições
+  sooth-time/        registro de tempo dos cards (.sooth/time) e resumos por dia
   oggopus/           OGG Opus e forma de onda (da aplicação legada)
   sooth-transcribe/  cliente do servidor de transcrição e servidor local
   sooth-asr-server/  servidor de transcrição (llama.cpp + Qwen3-ASR)

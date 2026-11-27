@@ -5,14 +5,14 @@ Plugins oficiais do sooth, escritos em Rust. Cada plugin é uma biblioteca dinâ
 | Plugin | O que faz |
 |---|---|
 | `excalidraw` | Desenhos Excalidraw dentro do sooth, compatíveis com o plugin Excalidraw do Obsidian (`.excalidraw.md` e `.excalidraw`) |
-| `kanban` | Quadros kanban em markdown, compatíveis com o plugin Kanban do Obsidian (`kanban-plugin: board`) |
+| `kanban` | Quadros kanban em markdown, compatíveis com o plugin Kanban do Obsidian (`kanban-plugin: board`), com cronômetro por card |
 | `canvas` | Quadros infinitos `.canvas`, compatíveis com o Canvas do Obsidian (JSON Canvas) |
 
 ## Como um plugin funciona
 
 O contrato fica no crate `sooth-api` (em `../sooth/crates/sooth-api`):
 
-- `Plugin`: o plugin em si. Declara o `Manifest` (id, nome, versão), os tipos de arquivo que abre (`file_handlers`, por sufixo como `.excalidraw.md` ou por chave do frontmatter), comandos da paleta e do menu "Novo", embeds (`![[arquivo]]` dentro das notas), blocos de código, painéis laterais e a tela de ajustes.
+- `Plugin`: o plugin em si. Declara o `Manifest` (id, nome, versão), os tipos de arquivo que abre (`file_handlers`, por sufixo como `.excalidraw.md` ou por chave do frontmatter), comandos da paleta e do menu "Novo", embeds (`![[arquivo]]` dentro das notas), blocos de código, painéis laterais, páginas (`pages` e `page_ui`, abas próprias abertas pela faixa de ícones) e a tela de ajustes.
 - `FileView`: a visão de um arquivo aberto numa aba. Recebe a `Ui` do egui a cada quadro, informa se tem alterações (`is_dirty`), salva (`save`), recarrega quando o arquivo muda fora (`file_changed`) e pode tratar comandos (`command`): quando um comando do plugin é executado com uma aba dele ativa, o sooth chama primeiro `FileView::command` e só cai em `Plugin::run_command` se a visão devolver `false`.
 - `Host`: o que o sooth oferece ao plugin: ler e gravar arquivos do vault (caminhos relativos à raiz do vault), resolver links `[[...]]`, abrir arquivos, inserir texto na nota ativa, avisos, dados do próprio plugin e as configurações do plugin equivalente do Obsidian (`.obsidian/plugins/<id>/data.json`).
 - `sooth_api::theme`, `widgets`, `icons` e `glass`: o mesmo kit visual do app (paleta, fontes, botões, campos, ícones Phosphor), para o plugin ter a cara do sooth.
