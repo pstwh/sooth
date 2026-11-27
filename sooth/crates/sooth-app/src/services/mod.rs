@@ -1,5 +1,7 @@
 pub mod briefing;
 pub mod connections;
+pub mod kanban_board;
+pub mod legacy_import;
 pub mod mcp_http;
 pub mod pdf;
 pub mod recording;

@@ -8,6 +8,7 @@ pub mod dialogs;
 pub mod export;
 pub mod git;
 pub mod graph;
+pub mod import;
 pub mod palette;
 pub mod recording;
 pub mod recordings;

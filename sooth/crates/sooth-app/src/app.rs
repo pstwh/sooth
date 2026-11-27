@@ -124,6 +124,7 @@ pub struct App {
     pub export: Option<crate::views::export::ExportState>,
     pub sessions: Vec<sooth_recordings::Session>,
     pub sessions_at: Option<Instant>,
+    pub import: Option<crate::views::import::ImportState>,
 }
 
 pub fn now_local() -> chrono::DateTime<chrono::Local> {
@@ -209,6 +210,7 @@ impl App {
             export: None,
             sessions: Vec::new(),
             sessions_at: None,
+            import: None,
         };
         let requested = std::env::args().nth(1).filter(|a| Path::new(a).is_dir());
         if let Some(path) = requested
@@ -2017,6 +2019,7 @@ impl eframe::App for App {
         self.poll_proposals(false);
         self.side_chat.poll();
         crate::views::export::poll(self);
+        crate::views::import::poll(self);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             if self.settings.keep_in_tray && self.tray.as_ref().is_some_and(TrayHandle::alive) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -2082,6 +2085,7 @@ impl eframe::App for App {
         palette::show(self, &ctx);
         dialogs::show(self, &ctx);
         crate::views::export::show(self, &ctx);
+        crate::views::import::show(self, &ctx);
         self.process_requests();
         self.process_actions();
         self.toasts(&ctx);

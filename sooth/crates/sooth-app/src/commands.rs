@@ -200,6 +200,12 @@ pub const BUILTINS: &[Builtin] = &[
         keys: Some((CMD_SHIFT, Key::K)),
     },
     Builtin {
+        id: "import-legacy",
+        name: "Importar da aplicação legada",
+        icon: icons::DOWNLOAD_SIMPLE,
+        keys: None,
+    },
+    Builtin {
         id: "transcribe-note",
         name: "Transcrever gravações desta nota",
         icon: icons::TEXT_ALIGN_LEFT,
@@ -524,6 +530,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
             app.recording_action(result);
         }
         "marker" => app.add_marker(),
+        "import-legacy" => crate::views::import::open(app),
         "transcribe-note" => {
             let Some(path) = app.active_path() else {
                 return;

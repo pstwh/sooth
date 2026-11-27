@@ -349,6 +349,7 @@ fn daily(app: &mut App, ui: &mut Ui) {
 
 fn audio(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
+    let mut import = false;
     let mut audio = app.settings.audio.clone();
     widgets::section_title(ui, "Gravação");
     group(ui, |ui| {
@@ -441,6 +442,22 @@ fn audio(app: &mut App, ui: &mut Ui) {
         row(ui, "Pasta das notas de reunião", "", |ui| {
             widgets::text_field(ui, "meetings-folder", &mut audio.meetings_folder, "Reuniões", 220.0);
         });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Importar da aplicação legada",
+            "Traz as gravações, transcrições, telas, cards e o tempo de cada card",
+            |ui| {
+                if widgets::Button::new("Importar…")
+                    .icon(icons::DOWNLOAD_SIMPLE)
+                    .small()
+                    .show(ui)
+                    .clicked()
+                {
+                    import = true;
+                }
+            },
+        );
     });
     widgets::section_title(ui, "Transcrição");
     group(ui, |ui| {
@@ -492,6 +509,9 @@ fn audio(app: &mut App, ui: &mut Ui) {
         app.settings.audio = audio;
         app.save_settings();
         app.update_destination();
+    }
+    if import {
+        crate::views::import::open(app);
     }
 }
 
