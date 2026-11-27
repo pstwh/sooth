@@ -409,6 +409,12 @@ pub fn definitions() -> Vec<Value> {
             &["audio"],
         ),
         tool(
+            "time_report",
+            "What the user worked on, day by day: time tracked on kanban cards (board, card, project, minutes, first and last time) and the recordings of each day. Use it to summarize a period or to prepare timesheet entries.",
+            json!({"from": {"type": "string", "description": "YYYY-MM-DD, default today"}, "to": {"type": "string", "description": "YYYY-MM-DD, default same as from"}}),
+            &[],
+        ),
+        tool(
             "recording_screens",
             "Screenshots captured during a recording (only when the screen changed), with their time offset and absolute file path (WebP). Open the paths with your image/file reading tool to see what was on screen; match the offsets with the [mm:ss] stamps of get_transcript.",
             json!({"id": {"type": "string", "description": "recording id from list_recordings or a sooth://recording/<id> link"}, "limit": {"type": "integer", "description": "default 40, evenly spread over the recording"}}),
@@ -648,6 +654,7 @@ impl Brain {
             "list_recordings" => self.list_recordings(args),
             "get_transcript" => self.get_transcript(args),
             "recording_screens" => self.recording_screens(args),
+            "time_report" => self.time_report(args),
             "list_bookmarks" => self.list_bookmarks(),
             "unresolved_links" => self.unresolved_links(args),
             _ => Err(ToolError::Unknown),
@@ -1315,6 +1322,65 @@ impl Brain {
         )))
     }
 
+    fn time_report(&self, args: &Value) -> ToolResult {
+        let parse = |key: &str| -> Result<Option<NaiveDate>, ToolError> {
+            match opt_text(args, key) {
+                Some(value) => NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
+                    .map(Some)
+                    .map_err(|_| fail(format!("data inválida em {key}: use AAAA-MM-DD"))),
+                None => Ok(None),
+            }
+        };
+        let first = parse("from")?.unwrap_or_else(|| Local::now().date_naive());
+        let last = parse("to")?.unwrap_or(first);
+        if last < first || (last - first).num_days() > 92 {
+            return Err(fail("intervalo inválido (máximo de 93 dias)"));
+        }
+        let mut periods = sooth_time::read_range(&self.vault.root, first, last);
+        if let Some(active) = sooth_time::active(&self.vault.root) {
+            periods.push(active.into_period(Local::now()));
+        }
+        let sessions = sooth_recordings::list_for(&self.vault.root);
+        let mut days = Vec::new();
+        let mut total = 0;
+        let mut day = first;
+        while day <= last {
+            let items = sooth_time::day_summary(&periods, day);
+            let minutes: i64 = items.iter().map(|i| i.minutes).sum();
+            total += minutes;
+            let recordings: Vec<Value> = sessions
+                .iter()
+                .filter(|s| s.started().is_some_and(|d| d.date_naive() == day))
+                .map(|s| self.session_json(s))
+                .collect();
+            if minutes > 0 || !recordings.is_empty() {
+                days.push(json!({
+                    "date": day.format("%Y-%m-%d").to_string(),
+                    "minutes": minutes,
+                    "cards": items.iter().map(|i| json!({
+                        "board": i.board,
+                        "card": i.title,
+                        "project": i.project,
+                        "minutes": i.minutes,
+                        "from": i.first.map(|t| t.format("%H:%M").to_string()),
+                        "until": i.last.map(|t| t.format("%H:%M").to_string()),
+                    })).collect::<Vec<_>>(),
+                    "recordings": recordings,
+                }));
+            }
+            day = match day.succ_opt() {
+                Some(next) => next,
+                None => break,
+            };
+        }
+        Ok(json!({
+            "from": first.format("%Y-%m-%d").to_string(),
+            "to": last.format("%Y-%m-%d").to_string(),
+            "total_minutes": total,
+            "days": days,
+        }))
+    }
+
     fn recording_screens(&self, args: &Value) -> ToolResult {
         let raw = text(args, "id")?;
         let id = sooth_recordings::id_from_url(raw.trim()).unwrap_or_else(|| raw.trim().to_string());
@@ -1589,6 +1655,23 @@ mod tests {
             json!({"audio": "sooth://recording/20261127-090000"}),
         );
         assert_eq!(from_file["transcript"], "[00:01] do arquivo");
+        sooth_time::append(
+            &root,
+            &sooth_time::Period {
+                board: "Quadro.md".into(),
+                card: "s1".into(),
+                title: "Pipeline".into(),
+                project: Some("dados".into()),
+                start: started.to_rfc3339(),
+                end: (started + chrono::Duration::minutes(50)).to_rfc3339(),
+                source: None,
+            },
+        )
+        .unwrap();
+        let day = started.format("%Y-%m-%d").to_string();
+        let report = ok(&mut brain, "time_report", json!({"from": day}));
+        assert_eq!(report["days"][0]["cards"][0]["card"], "Pipeline");
+        assert!(report["days"][0]["recordings"][0]["id"] == "20261127-090000");
         let screens = ok(&mut brain, "recording_screens", json!({"id": "20261127-090000"}));
         assert_eq!(screens["frames"][0]["at"], "01:01");
         assert!(

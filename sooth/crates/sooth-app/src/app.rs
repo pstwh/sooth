@@ -1403,7 +1403,15 @@ impl App {
             return;
         }
         let mut session = saved.session;
-        let minutes = session.minutes();
+        if let Some(active) = sooth_time::active(&vault.root) {
+            if session.title.trim().is_empty() {
+                session.title = active.title.clone();
+            }
+            session.card = Some(active.title);
+            session.card_id = Some(active.card);
+            session.board = Some(active.board);
+            session.project = active.project;
+        }
         let markers = sooth_recordings::markers_block(&session.markers);
         let target = match (saved.origin, &saved.target_note) {
             (Origin::Manual, Some(note)) if vault.files.contains_key(note) => Some(note.clone()),
@@ -1427,14 +1435,20 @@ impl App {
                     "Gravação"
                 };
                 let stem = format!("{} {kind}", saved.started_at.format("%Y-%m-%d %H.%M"));
+                let card = session
+                    .card
+                    .as_ref()
+                    .map(|c| format!("card: \"{}\"\n", c.replace('"', "'")))
+                    .unwrap_or_default();
                 let mut content = format!(
-                    "---\ntags: [{}]\ndata: {}\nduracao: {minutes} min\ngravacao: {}\n---\n# {kind} {}\n\n{}\n",
+                    "---\ntags: [{}]\ndata: {}\nduracao: {}\ngravacao: {}\n{card}---\n# {kind} {}\n\n{}\n",
                     if saved.origin == Origin::Auto {
                         "reuniao"
                     } else {
                         "gravacao"
                     },
                     saved.started_at.format("%Y-%m-%d %H:%M"),
+                    session.duration_text(),
                     session.id,
                     saved.started_at.format("%d/%m/%Y %H:%M"),
                     session.link(),
@@ -1460,7 +1474,8 @@ impl App {
         }
         self.invalidate_sessions();
         self.notify(format!(
-            "Gravação de {minutes} min salva em {}",
+            "Gravação de {} salva em {}",
+            session.duration_text(),
             sooth_vault::stem_of(&note_path)
         ));
         if !self.tabs.iter().any(|t| t.path() == Some(note_path.as_str())) {

@@ -1,6 +1,7 @@
 pub mod board;
 pub mod merge;
 pub mod model;
+pub mod time;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

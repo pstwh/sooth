@@ -9,6 +9,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{FileView, Host, glass, icons, widgets};
 
 use crate::model::{Board, Card};
+use crate::time::{DetailAction, TimeState, format_clock};
 
 pub const LANE_WIDTH: f32 = 272.0;
 const SAVE_DELAY: Duration = Duration::from_millis(800);
@@ -44,6 +45,9 @@ enum Action {
     CancelNewLane,
     Restore(usize),
     DeleteArchived(usize),
+    StartTimer(usize, usize),
+    StopTimer,
+    ShowDetail(usize, usize),
 }
 
 pub struct BoardView {
@@ -59,6 +63,18 @@ pub struct BoardView {
     confirm_delete: Option<usize>,
     new_lane: Option<(String, bool)>,
     show_archive: bool,
+    time: TimeState,
+    detail: Option<String>,
+    timer: Option<Timer>,
+}
+
+enum Timer {
+    Start(usize, usize),
+    Stop,
+}
+
+fn card_project(text: &str) -> Option<String> {
+    sooth_time::card_tags(text).into_iter().next()
 }
 
 pub fn decorate(text: &str) -> String {
@@ -145,7 +161,56 @@ impl BoardView {
             confirm_delete: None,
             new_lane: None,
             show_archive: false,
+            time: TimeState::new(path, host),
+            detail: None,
+            timer: None,
         })
+    }
+
+    fn find_card(&self, id: &str) -> Option<(usize, usize)> {
+        self.board.lanes.iter().enumerate().find_map(|(lane, l)| {
+            l.cards
+                .iter()
+                .position(|c| sooth_time::card_id(&c.text) == Some(id))
+                .map(|index| (lane, index))
+        })
+    }
+
+    fn ensure_card_id(&mut self, lane: usize, index: usize) -> Option<String> {
+        let card = self.board.lanes.get_mut(lane)?.cards.get_mut(index)?;
+        if let Some(id) = sooth_time::card_id(&card.text) {
+            return Some(id.to_string());
+        }
+        let id = sooth_time::new_card_id();
+        card.text = sooth_time::with_card_id(&card.text, &id);
+        self.touch();
+        Some(id)
+    }
+
+    fn run_timer(&mut self, host: &mut dyn Host) {
+        let Some(timer) = self.timer.take() else {
+            return;
+        };
+        let result = match timer {
+            Timer::Stop => self.time.stop(),
+            Timer::Start(lane, index) => {
+                let Some(id) = self.ensure_card_id(lane, index) else {
+                    return;
+                };
+                if self.dirty
+                    && let Err(err) = self.write(host)
+                {
+                    host.error(&format!("Não foi possível salvar o quadro: {err}"));
+                    return;
+                }
+                let text = self.board.lanes[lane].cards[index].text.clone();
+                self.time
+                    .start(&id, &sooth_time::card_title(&text), card_project(&text))
+            }
+        };
+        if let Err(err) = result {
+            host.error(&format!("Não foi possível registrar o tempo: {err}"));
+        }
     }
 
     fn touch(&mut self) {
@@ -189,6 +254,11 @@ impl BoardView {
 
     fn apply(&mut self, action: Action) {
         match action {
+            Action::StartTimer(lane, card) => self.timer = Some(Timer::Start(lane, card)),
+            Action::StopTimer => self.timer = Some(Timer::Stop),
+            Action::ShowDetail(lane, card) => {
+                self.detail = self.ensure_card_id(lane, card);
+            }
             Action::Toggle(lane, card) => {
                 if let Some(card) = self.board.lanes.get_mut(lane).and_then(|l| l.cards.get_mut(card)) {
                     let done = card.done();
@@ -385,6 +455,12 @@ impl BoardView {
                 if archived > 0 {
                     subtitle.push_str(&format!(" · {archived} arquivados"));
                 }
+                if self.time.today >= 60 {
+                    subtitle.push_str(&format!(
+                        " · hoje {}",
+                        sooth_time::format_minutes((self.time.today + 30) / 60)
+                    ));
+                }
                 if self.dirty {
                     subtitle.push_str(" · salvando…");
                 }
@@ -395,6 +471,36 @@ impl BoardView {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.time.active_card().is_some() {
+                    let elapsed = self
+                        .time
+                        .active
+                        .as_ref()
+                        .map(|a| a.elapsed().num_seconds())
+                        .unwrap_or(0);
+                    if widgets::Button::primary(&format_clock(elapsed))
+                        .icon(icons::STOP)
+                        .tint(palette.red)
+                        .small()
+                        .show(ui)
+                        .on_hover_text("Parar o cronômetro")
+                        .clicked()
+                    {
+                        actions.push(Action::StopTimer);
+                    }
+                } else if let Some(other) = self.time.active_elsewhere() {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} {} · {}",
+                            icons::TIMER,
+                            other.title,
+                            format_clock(other.elapsed().num_seconds())
+                        ))
+                        .font(theme::regular(12.0))
+                        .color(palette.text_secondary),
+                    )
+                    .on_hover_text(format!("Cronômetro ativo em {}", other.board));
+                }
                 if widgets::Button::new("Nova coluna")
                     .icon(icons::PLUS)
                     .small()
@@ -487,6 +593,7 @@ impl BoardView {
             ui.add_space(6.0);
             return response.rect;
         }
+        let card_id = sooth_time::card_id(&card.text).map(str::to_string);
         let id = Id::unique(("kanban-card", &self.path, lane, index));
         let estimate = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(44.0);
         let top = ui.cursor().min;
@@ -534,7 +641,7 @@ impl BoardView {
                     }
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let text = decorate(&card.text);
+                        let text = decorate(&sooth_time::strip_card_id(&card.text));
                         if card.done() {
                             ui.set_opacity(0.6);
                         }
@@ -543,10 +650,71 @@ impl BoardView {
                         } else {
                             host.render_markdown(ui, &text, &self.path);
                         }
+                        if let Some(id) = card_id.as_deref() {
+                            let total = self.time.total(id);
+                            let running = self.time.active_card() == Some(id);
+                            if total >= 60 || running {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    let (icon, color, label) = if running {
+                                        (icons::RECORD, palette.red, format_clock(self.time.total(id)))
+                                    } else {
+                                        (
+                                            icons::TIMER,
+                                            palette.text_tertiary,
+                                            sooth_time::format_minutes((total + 30) / 60),
+                                        )
+                                    };
+                                    ui.label(RichText::new(icon).font(theme::regular(11.0)).color(color));
+                                    ui.label(RichText::new(label).font(theme::mono(11.0)).color(color));
+                                });
+                            }
+                        }
                     });
                 });
             })
         });
+        let running = card_id.as_deref().is_some_and(|id| self.time.active_card() == Some(id));
+        let pointer_inside = ui.rect_contains_pointer(shown.response.rect);
+        if (pointer_inside || running) && dragging.is_none() {
+            let button = Rect::from_min_size(
+                pos2(shown.response.rect.max.x - 30.0, shown.response.rect.min.y + 6.0),
+                vec2(22.0, 22.0),
+            );
+            let timer_id = id.with("timer");
+            let timer = ui.interact(button, timer_id, Sense::click());
+            let color = if running {
+                palette.red
+            } else if timer.hovered() {
+                palette.accent
+            } else {
+                palette.text_secondary
+            };
+            if timer.hovered() {
+                ui.painter().rect_filled(button, 6, palette.fill);
+            }
+            ui.painter().text(
+                button.center(),
+                Align2::CENTER_CENTER,
+                if running { icons::STOP } else { icons::PLAY },
+                theme::icon_fill(13.0),
+                color,
+            );
+            let timer = timer
+                .on_hover_text(if running {
+                    "Parar o cronômetro"
+                } else {
+                    "Iniciar o cronômetro"
+                })
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if timer.clicked() {
+                actions.push(if running {
+                    Action::StopTimer
+                } else {
+                    Action::StartTimer(lane, index)
+                });
+            }
+        }
         let rect = shown.response.rect;
         ui.data_mut(|d| d.insert_temp(id, rect.height()));
         if (rect.height() - estimate).abs() > 0.5 {
@@ -562,6 +730,18 @@ impl BoardView {
             }
         }
         egui::Popup::context_menu(&response).show(|ui| {
+            ui.set_max_width(230.0);
+            if widgets::menu_item(ui, icons::INFO, "Detalhes e tempo", false) {
+                actions.push(Action::ShowDetail(lane, index));
+            }
+            if running {
+                if widgets::menu_item(ui, icons::STOP, "Parar o cronômetro", false) {
+                    actions.push(Action::StopTimer);
+                }
+            } else if widgets::menu_item(ui, icons::PLAY, "Iniciar o cronômetro", false) {
+                actions.push(Action::StartTimer(lane, index));
+            }
+            ui.separator();
             if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Editar", false) {
                 actions.push(Action::StartEdit(lane, index));
             }
@@ -1027,6 +1207,10 @@ impl BoardView {
 
 impl FileView for BoardView {
     fn ui(&mut self, ui: &mut Ui, host: &mut dyn Host) {
+        self.time.refresh(false);
+        if self.time.active.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
         self.autosave(ui.ctx(), host);
         let mut actions = Vec::new();
         self.header(ui, &mut actions);
@@ -1117,6 +1301,30 @@ impl FileView for BoardView {
         for action in actions {
             self.apply(action);
         }
+        self.run_timer(host);
+        if let Some(id) = self.detail.clone() {
+            match self.find_card(&id) {
+                Some((lane, index)) => {
+                    let text = self.board.lanes[lane].cards[index].text.clone();
+                    let lane_title = self.board.lanes[lane].title.clone();
+                    let tags = sooth_time::card_tags(&text);
+                    let title = sooth_time::card_title(&text);
+                    match crate::time::detail_sheet(&ctx, &mut self.time, &id, &title, &tags, &lane_title, host) {
+                        Some(DetailAction::Close) | Some(DetailAction::OpenRecording(_)) => self.detail = None,
+                        Some(DetailAction::Start) => {
+                            self.timer = Some(Timer::Start(lane, index));
+                            self.run_timer(host);
+                        }
+                        Some(DetailAction::Stop) => {
+                            self.timer = Some(Timer::Stop);
+                            self.run_timer(host);
+                        }
+                        None => {}
+                    }
+                }
+                None => self.detail = None,
+            }
+        }
         if self.dirty {
             ui.ctx().request_repaint_after(Duration::from_millis(300));
         }
@@ -1127,6 +1335,7 @@ impl FileView for BoardView {
     }
 
     fn set_path(&mut self, path: PathBuf) {
+        self.time.set_path(&path);
         self.path = path;
     }
 

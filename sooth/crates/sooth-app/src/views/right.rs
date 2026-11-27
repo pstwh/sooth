@@ -239,20 +239,26 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
                     if value.is_empty() {
                         continue;
                     }
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(label)
-                                .font(theme::regular(12.0))
-                                .color(palette.text_tertiary),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::containers::Sides::new().shrink_right().wrap().show(
+                        ui,
+                        |ui| {
                             ui.label(
-                                RichText::new(value)
+                                RichText::new(label)
                                     .font(theme::regular(12.0))
-                                    .color(palette.text_secondary),
+                                    .color(palette.text_tertiary),
                             );
-                        });
-                    });
+                        },
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(value)
+                                        .font(theme::regular(12.0))
+                                        .color(palette.text_secondary),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
                 }
             }
         });

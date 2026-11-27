@@ -11,7 +11,7 @@ use crate::services::connections::{self, toml_string};
 use crate::services::terminal::which;
 use crate::settings::{self, McpServer};
 
-const READ_ONLY_TOOLS: [&str; 12] = [
+const READ_ONLY_TOOLS: [&str; 13] = [
     "vault_info",
     "search_notes",
     "read_note",
@@ -22,6 +22,7 @@ const READ_ONLY_TOOLS: [&str; 12] = [
     "notes_with_tag",
     "list_tasks",
     "list_recordings",
+    "time_report",
     "get_transcript",
     "list_bookmarks",
 ];
@@ -180,7 +181,7 @@ pub fn prompt(date: NaiveDate, daily_today: &str, daily_yesterday: &str, servers
 Use as ferramentas do servidor MCP sooth, que dá acesso ao cofre de notas dele:\n\
 - leia a nota diária de hoje (\"{daily_today}\") e a de ontem (\"{daily_yesterday}\") com read_note, se existirem;\n\
 - use list_tasks para achar tarefas pendentes, destacando as que vencem hoje, as atrasadas e as dos próximos 2 dias;\n\
-- use recent_activity (3 dias) e list_recordings para lembrar reuniões e assuntos em andamento.\n",
+- use recent_activity (3 dias), list_recordings e time_report (de ontem até hoje) para lembrar reuniões, cards em que o usuário trabalhou e assuntos em andamento.\n",
         weekday_name(date),
         date.format("%d/%m/%Y")
     );

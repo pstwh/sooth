@@ -3915,9 +3915,12 @@ dependencies = [
 name = "sooth-kanban"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "serde",
  "serde_json",
  "sooth-api",
+ "sooth-recordings",
+ "sooth-time",
 ]
 
 [[package]]
@@ -3931,6 +3934,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sooth-recordings",
+ "sooth-time",
  "sooth-vault",
 ]
 

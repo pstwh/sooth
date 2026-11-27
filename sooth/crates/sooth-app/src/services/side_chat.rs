@@ -56,6 +56,7 @@ pub fn tool_label(name: &str) -> String {
         "related_notes" => "Vendo notas relacionadas".into(),
         "list_tasks" => "Vendo as tarefas".into(),
         "get_transcript" | "list_recordings" | "recording_screens" => "Consultando gravações".into(),
+        "time_report" => "Consultando o tempo registrado".into(),
         "Read" => "Lendo um arquivo".into(),
         "Grep" => "Procurando no texto".into(),
         other => format!("Usando {other}"),

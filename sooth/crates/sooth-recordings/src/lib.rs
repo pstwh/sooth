@@ -40,6 +40,8 @@ pub struct Session {
     pub transcript: Option<String>,
     pub transcribed_at: Option<String>,
     pub card: Option<String>,
+    pub card_id: Option<String>,
+    pub board: Option<String>,
     pub project: Option<String>,
     pub source: Option<String>,
 }

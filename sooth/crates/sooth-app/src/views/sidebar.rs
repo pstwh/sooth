@@ -1089,6 +1089,83 @@ fn clock(seconds: i64) -> String {
     }
 }
 
+fn timer_panel(app: &mut App, ui: &mut Ui) {
+    let Some(root) = app.vault.as_ref().map(|v| v.root.clone()) else {
+        return;
+    };
+    let id = ui.make_persistent_id("active-timer");
+    let cached: Option<(f64, Option<sooth_time::Active>)> = ui.data(|d| d.get_temp(id));
+    let now = ui.input(|i| i.time);
+    let active = match cached {
+        Some((at, active)) if now - at < 3.0 => active,
+        _ => {
+            let active = sooth_time::active(&root);
+            ui.data_mut(|d| d.insert_temp(id, (now, active.clone())));
+            active
+        }
+    };
+    let Some(active) = active else {
+        return;
+    };
+    let palette = Palette::of(ui.ctx());
+    let elapsed = active.elapsed().num_seconds().max(0);
+    let mut stop = false;
+    let mut open = false;
+    Frame::new()
+        .fill(palette.soft(palette.accent))
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::containers::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    let response = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(format!("{} {}", icons::TIMER, active.title))
+                                    .font(theme::semibold(12.5))
+                                    .color(palette.text),
+                            )
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(format!("Abrir {}", active.board));
+                    if response.clicked() {
+                        open = true;
+                    }
+                },
+                |ui| {
+                    if widgets::icon_button_ex(ui, icons::STOP, "Parar o cronômetro", 22.0, Some(palette.red)).clicked()
+                    {
+                        stop = true;
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "{}:{:02}:{:02}",
+                            elapsed / 3600,
+                            (elapsed % 3600) / 60,
+                            elapsed % 60
+                        ))
+                        .font(theme::mono(12.5))
+                        .color(palette.text),
+                    );
+                },
+            );
+        });
+    ui.add_space(6.0);
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    if stop {
+        if let Err(err) = sooth_time::stop(&root) {
+            app.error(format!("Não foi possível parar o cronômetro: {err}"));
+        }
+        ui.data_mut(|d| d.remove::<(f64, Option<sooth_time::Active>)>(id));
+    }
+    if open {
+        app.open_path(&active.board, false);
+    }
+}
+
 fn recording_panel(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let snapshot = app.recording.snapshot();
@@ -1125,6 +1202,7 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
             });
         ui.add_space(6.0);
     }
+    timer_panel(app, ui);
     if snapshot.state == RecorderState::Idle {
         return;
     }
