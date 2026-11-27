@@ -287,6 +287,9 @@ impl AppSettings {
             .and_then(|e| e.parent().map(|p| p.to_path_buf()))
         {
             dirs.push(exe_dir.join("plugins"));
+            if let Some(prefix) = exe_dir.parent() {
+                dirs.push(prefix.join("share").join("sooth").join("plugins"));
+            }
             dirs.push(exe_dir);
         }
         dirs.push(default_plugin_dir());

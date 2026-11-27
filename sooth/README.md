@@ -129,6 +129,10 @@ Ferramentas de desenho: `read_drawing` devolve os elementos de um desenho Excali
 | F2 / Alt+T | Renomear / inserir modelo |
 | Ctrl+, | Ajustes |
 
+## Instalar a partir do release
+
+Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pstwh/sooth/releases), extraia e rode `./install.sh` (instala em `~/.local`; `./install.sh --uninstall` remove). Também dá para rodar direto da pasta com `./bin/sooth`. Os binários são compilados no Debian 11 e funcionam em distros com glibc 2.31 ou mais nova (Ubuntu 20.04+, Debian 11+, Fedora 32+). Precisa do PulseAudio ou do PipeWire com `pipewire-pulse` para gravar.
+
 ## Build
 
 Requer Rust 1.88+, cmake e, no Linux, `libpulse` e `git`.
@@ -138,6 +142,7 @@ make build          # app, sooth-asr-server e plugins (um único workspace Cargo
 make run VAULT=~/Documentos/MeuCofre
 make test
 make install        # ~/.local/bin, plugins em ~/.local/share/sooth/plugins, atalho .desktop
+make dist           # dist/sooth-<versão>-linux-x86_64.tar.gz com install.sh (RELEASE=pasta dos binários)
 ```
 
 Compile sempre o workspace inteiro (`make build` ou `cargo build --release --workspace`). Compilar só `-p sooth` muda os metadados do egui em relação aos plugins e o app passa a recusá-los (Ajustes > Plugins mostra o motivo).

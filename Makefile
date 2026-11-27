@@ -4,8 +4,11 @@ APPS := $(PREFIX)/share/applications
 ICONS := $(PREFIX)/share/icons/hicolor/256x256/apps
 PLUGINS := $(PREFIX)/share/sooth/plugins
 VAULT ?=
+VERSION ?= 0.1.0
+RELEASE ?= target/release
+DIST := dist/sooth-$(VERSION)-linux-x86_64
 
-.PHONY: build run test lint fmt install uninstall clean
+.PHONY: build run test lint fmt install uninstall dist clean
 
 build:
 	cargo build --release --workspace
@@ -36,6 +39,17 @@ install: build
 uninstall:
 	rm -f $(BIN)/sooth $(BIN)/sooth-asr-server $(BIN)/sooth-mcp $(APPS)/sooth.desktop $(ICONS)/sooth.png
 	rm -f $(PLUGINS)/libsooth_*.so
+
+dist:
+	rm -rf $(DIST) $(DIST).tar.gz
+	install -d $(DIST)/bin/plugins $(DIST)/share
+	install -m 755 $(RELEASE)/sooth $(RELEASE)/sooth-mcp $(RELEASE)/sooth-asr-server $(DIST)/bin/
+	install -m 644 $(RELEASE)/libsooth_*.so $(DIST)/bin/plugins/
+	install -m 644 sooth/crates/sooth-app/assets/icon.png $(DIST)/share/sooth.png
+	install -m 644 sooth/packaging/sooth.desktop $(DIST)/share/sooth.desktop
+	install -m 755 sooth/packaging/install.sh $(DIST)/install.sh
+	tar -C dist -czf $(DIST).tar.gz $(notdir $(DIST))
+	cd dist && sha256sum $(notdir $(DIST)).tar.gz > $(notdir $(DIST)).tar.gz.sha256
 
 clean:
 	cargo clean
