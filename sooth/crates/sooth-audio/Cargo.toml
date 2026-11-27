@@ -1,0 +1,18 @@
+[package]
+name = "sooth-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+oggopus.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libpulse-binding.workspace = true
+libpulse-simple-binding.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

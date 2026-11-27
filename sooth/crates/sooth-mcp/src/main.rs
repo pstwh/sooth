@@ -1,0 +1,137 @@
+mod drawing;
+mod tools;
+
+use std::path::PathBuf;
+
+use mcp_server::{Handler, ServerInfo, ToolResult};
+use serde_json::Value;
+
+use crate::tools::Brain;
+
+const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:8976";
+
+const INSTRUCTIONS: &str = "sooth is the user's second brain: a Markdown vault compatible with Obsidian. \
+Notes link to each other with [[wikilinks]] (also [[Note#Heading]], [[Note|alias]], embeds ![[file]]), carry #tags \
+and YAML frontmatter properties, and there is one daily note per day. Callouts look like '> [!note] Title'. \
+Meetings are recorded as audio embedded in notes (![[Recording 20261126143000.ogg]]) and their transcripts live right \
+below the embed in a '> [!transcript]- Transcrição' callout. \
+Guidance: search the vault (search_notes, read_note, related_notes) before answering about the user's projects, \
+people, ideas or past meetings instead of relying on memory. Read a note fully before editing it. Prefer append_to_note, \
+remember and set_properties over rewriting whole notes, and use edit_note with exact text for targeted changes. \
+When creating notes, connect them to existing ones with [[wikilinks]] (check names with search_notes or read_note first) \
+and reuse the user's existing tags. Write content in the user's language (usually Portuguese). Never delete or \
+overwrite content unless the user explicitly asks. Paths are relative to the vault root; notes can also be referred \
+to by name or alias, like a wikilink.";
+
+impl Handler for Brain {
+    fn info(&self) -> ServerInfo {
+        ServerInfo {
+            name: "sooth",
+            title: "sooth",
+            version: env!("CARGO_PKG_VERSION"),
+            instructions: INSTRUCTIONS,
+        }
+    }
+
+    fn tools(&self) -> Vec<Value> {
+        tools::definitions()
+    }
+
+    fn call(&mut self, name: &str, arguments: &Value) -> ToolResult {
+        self.call_tool(name, arguments)
+    }
+}
+
+fn usage() -> ! {
+    eprintln!(
+        "sooth-mcp: MCP server for the sooth vault (your second brain)\n\n\
+         usage:\n\
+         \x20 sooth-mcp                   speak MCP over stdio (default)\n\
+         \x20 sooth-mcp --http [addr]     streamable HTTP on addr (default {DEFAULT_HTTP_ADDR}), endpoint /mcp\n\
+         \x20 sooth-mcp --vault <path>    use this vault (default: SOOTH_VAULT or the last vault opened in sooth)"
+    );
+    std::process::exit(2)
+}
+
+fn config_file() -> Option<PathBuf> {
+    if cfg!(windows)
+        && let Some(appdata) = std::env::var_os("APPDATA")
+    {
+        return Some(PathBuf::from(appdata).join("sooth").join("config.json"));
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    let current = base.join("sooth").join("config.json");
+    if current.exists() {
+        return Some(current);
+    }
+    Some(base.join("truth").join("config.json"))
+}
+
+fn default_vault() -> Option<PathBuf> {
+    if let Some(env) = std::env::var_os("SOOTH_VAULT").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(env));
+    }
+    let text = std::fs::read_to_string(config_file()?).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let last = value.get("last_vault")?.as_str()?;
+    Some(PathBuf::from(last))
+}
+
+fn open(vault: &Option<PathBuf>) -> Result<Brain, String> {
+    let root = vault
+        .clone()
+        .or_else(default_vault)
+        .ok_or_else(|| "nenhum cofre: use --vault <pasta>, SOOTH_VAULT ou abra um cofre no sooth".to_string())?;
+    if !root.is_dir() {
+        return Err(format!("o cofre {} não existe", root.display()));
+    }
+    Ok(Brain::open(root))
+}
+
+fn main() {
+    let mut vault = None;
+    let mut http = None;
+    let mut args = std::env::args().skip(1).peekable();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--http" | "-http" => {
+                let address = match args.peek() {
+                    Some(next) if !next.starts_with('-') => args.next().unwrap_or_default(),
+                    _ => DEFAULT_HTTP_ADDR.to_string(),
+                };
+                http = Some(address);
+            }
+            "--vault" | "-vault" => vault = Some(PathBuf::from(args.next().unwrap_or_else(|| usage()))),
+            _ => usage(),
+        }
+    }
+    let result = match http {
+        Some(address) => {
+            if let Err(err) = open(&vault) {
+                eprintln!("sooth-mcp: {err}");
+                std::process::exit(1);
+            }
+            let shared = std::sync::Arc::new(std::sync::Mutex::new(None::<Brain>));
+            mcp_server::serve_http(&address, move || {
+                let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.is_none() {
+                    *guard = Some(open(&vault)?);
+                }
+                Ok(tools::SharedBrain(shared.clone()))
+            })
+        }
+        None => match open(&vault) {
+            Ok(mut handler) => {
+                mcp_server::serve_stdio(&mut handler);
+                Ok(())
+            }
+            Err(err) => Err(err),
+        },
+    };
+    if let Err(err) = result {
+        eprintln!("sooth-mcp: {err}");
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "sooth-excalidraw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "sooth_excalidraw"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sooth-api.workspace = true
+excalidraw-format.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+image.workspace = true
+chrono.workspace = true
+base64.workspace = true

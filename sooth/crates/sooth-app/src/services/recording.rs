@@ -1,0 +1,332 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local};
+use sooth_audio::{MicProbe, MixMode, Recorder, RecorderError, RecorderState};
+
+use super::{AppEvent, Events};
+use crate::settings::AudioSettings;
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const FREE_GRACE: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Origin {
+    Manual,
+    Auto,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Destination {
+    pub vault_root: Option<PathBuf>,
+    pub folder: String,
+    pub active_note: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SavedRecording {
+    pub vault_root: PathBuf,
+    pub rel_path: String,
+    pub origin: Origin,
+    pub target_note: Option<String>,
+    pub started_at: DateTime<Local>,
+    pub duration: Duration,
+    pub markers: Vec<(Duration, String)>,
+}
+
+struct Current {
+    origin: Origin,
+    temp_path: PathBuf,
+    destination: Destination,
+    started_at: DateTime<Local>,
+    markers: Vec<(Duration, String)>,
+}
+
+#[derive(Default)]
+struct AutoState {
+    free_since: Option<Instant>,
+    cooldown: bool,
+}
+
+pub struct Snapshot {
+    pub state: RecorderState,
+    pub origin: Option<Origin>,
+    pub elapsed: Duration,
+    pub mic_level: f32,
+    pub sys_level: f32,
+    pub has_system_audio: bool,
+    pub target_note: Option<String>,
+}
+
+pub struct RecordingService {
+    recorder: Arc<Recorder>,
+    current: Mutex<Option<Current>>,
+    auto: Mutex<AutoState>,
+    pub settings: Mutex<AudioSettings>,
+    pub destination: Mutex<Destination>,
+    events: Events,
+    temp_root: PathBuf,
+    shutdown: AtomicBool,
+    pub auto_detect_error: Mutex<Option<String>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn remove_temp(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+fn unique_target(root: &Path, folder: &str, stem: &str) -> (PathBuf, String) {
+    let mut counter = 0;
+    loop {
+        let name = if counter == 0 {
+            format!("{stem}.ogg")
+        } else {
+            format!("{stem} {counter}.ogg")
+        };
+        let rel = sooth_vault::join(folder, &name);
+        let abs = root.join(&rel);
+        if !abs.exists() {
+            return (abs, rel);
+        }
+        counter += 1;
+    }
+}
+
+impl RecordingService {
+    pub fn start(temp_root: PathBuf, settings: AudioSettings, events: Events) -> Arc<Self> {
+        let service = Arc::new(Self {
+            recorder: Arc::new(Recorder::new()),
+            current: Mutex::new(None),
+            auto: Mutex::new(AutoState::default()),
+            settings: Mutex::new(settings),
+            destination: Mutex::new(Destination::default()),
+            events,
+            temp_root,
+            shutdown: AtomicBool::new(false),
+            auto_detect_error: Mutex::new(None),
+        });
+        let worker = service.clone();
+        std::thread::Builder::new()
+            .name("autorecord".into())
+            .spawn(move || worker.auto_loop())
+            .expect("spawn autorecord thread");
+        service
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let current = lock(&self.current);
+        let levels = self.recorder.levels();
+        Snapshot {
+            state: self.recorder.state(),
+            origin: current.as_ref().map(|c| c.origin),
+            elapsed: self.recorder.elapsed(),
+            mic_level: levels.mic(),
+            sys_level: levels.sys(),
+            has_system_audio: self.recorder.has_system_audio(),
+            target_note: current.as_ref().and_then(|c| c.destination.active_note.clone()),
+        }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.recorder.state() == RecorderState::Idle
+    }
+
+    pub fn start_manual(&self) -> Result<(), String> {
+        self.begin(Origin::Manual)
+    }
+
+    fn begin(&self, origin: Origin) -> Result<(), String> {
+        let mut current = lock(&self.current);
+        if current.is_some() {
+            return Err(RecorderError::Busy.to_string());
+        }
+        let destination = lock(&self.destination).clone();
+        if destination.vault_root.is_none() {
+            return Err("Abra um cofre antes de gravar.".into());
+        }
+        let mode = MixMode::from_setting(&lock(&self.settings).mix_mode);
+        let started_at = Local::now();
+        let dir = self.temp_root.join(started_at.format("%Y%m%d-%H%M%S").to_string());
+        let temp_path = self.recorder.start(&dir, mode).map_err(|e| e.to_string())?;
+        *current = Some(Current {
+            origin,
+            temp_path,
+            destination,
+            started_at,
+            markers: Vec::new(),
+        });
+        drop(current);
+        self.events.send(AppEvent::RecordingChanged);
+        Ok(())
+    }
+
+    pub fn stop(&self) -> Result<(), String> {
+        self.finish(false)
+    }
+
+    pub fn discard(&self) -> Result<(), String> {
+        self.finish(true)
+    }
+
+    fn finish(&self, discard: bool) -> Result<(), String> {
+        let Some(current) = lock(&self.current).take() else {
+            return Ok(());
+        };
+        {
+            let mut auto = lock(&self.auto);
+            auto.cooldown = true;
+            auto.free_since = None;
+        }
+        let result = self.recorder.stop();
+        self.events.send(AppEvent::RecordingChanged);
+        let (path, duration) = match &result {
+            Ok(r) => (r.path.clone(), r.duration),
+            Err(_) => (current.temp_path.clone(), Duration::ZERO),
+        };
+        let min_seconds = lock(&self.settings).min_seconds.max(0) as u64;
+        let too_short = current.origin == Origin::Auto && duration.as_secs() < min_seconds;
+        if discard || too_short || result.is_err() {
+            remove_temp(&path);
+            if too_short && !discard {
+                self.events.send(AppEvent::RecordingDiscarded {
+                    seconds: duration.as_secs() as i64,
+                });
+            }
+            return result.map(|_| ()).map_err(|e| e.to_string());
+        }
+        let Some(root) = current.destination.vault_root.clone() else {
+            return Err("Cofre indisponível".into());
+        };
+        let stem = format!("Recording {}", current.started_at.format("%Y%m%d%H%M%S"));
+        let (target, rel) = unique_target(&root, &current.destination.folder, &stem);
+        let events = self.events.clone();
+        std::thread::spawn(move || {
+            if let Some(parent) = target.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let moved = std::fs::rename(&path, &target).is_ok()
+                || (std::fs::copy(&path, &target).is_ok() && {
+                    remove_temp(&path);
+                    true
+                });
+            if !moved {
+                events.send(AppEvent::RecordingError(format!(
+                    "Não foi possível mover a gravação para o cofre. O arquivo continua em {}",
+                    path.display()
+                )));
+                return;
+            }
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+            events.send(AppEvent::RecordingSaved(SavedRecording {
+                vault_root: root,
+                rel_path: rel,
+                origin: current.origin,
+                target_note: current.destination.active_note,
+                started_at: current.started_at,
+                duration,
+                markers: current.markers,
+            }));
+        });
+        Ok(())
+    }
+
+    pub fn toggle(&self) -> Result<(), String> {
+        if self.is_idle() {
+            self.start_manual()
+        } else {
+            self.stop()
+        }
+    }
+
+    pub fn pause(&self) -> Result<(), String> {
+        let result = self.recorder.pause().map_err(|e| e.to_string());
+        self.events.send(AppEvent::RecordingChanged);
+        result
+    }
+
+    pub fn resume(&self) -> Result<(), String> {
+        let result = self.recorder.resume().map_err(|e| e.to_string());
+        self.events.send(AppEvent::RecordingChanged);
+        result
+    }
+
+    pub fn add_marker(&self, label: &str) -> Result<Duration, String> {
+        let elapsed = self.recorder.elapsed();
+        let mut current = lock(&self.current);
+        let current = current.as_mut().ok_or_else(|| RecorderError::Idle.to_string())?;
+        current.markers.push((elapsed, label.to_string()));
+        Ok(elapsed)
+    }
+
+    pub fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Relaxed);
+        let _ = self.finish(false);
+    }
+
+    fn auto_loop(self: Arc<Self>) {
+        let probe = MicProbe::new();
+        while !self.shutdown.load(Ordering::Relaxed) {
+            std::thread::sleep(POLL_INTERVAL);
+            if !lock(&self.settings).auto_record {
+                continue;
+            }
+            if lock(&self.destination).vault_root.is_none() {
+                continue;
+            }
+            match probe.mic_busy() {
+                Ok(busy) => {
+                    *lock(&self.auto_detect_error) = None;
+                    self.tick(busy);
+                }
+                Err(err) => {
+                    *lock(&self.auto_detect_error) = Some(err.to_string());
+                }
+            }
+        }
+    }
+
+    fn tick(&self, busy: bool) {
+        let origin = lock(&self.current).as_ref().map(|c| c.origin);
+        match origin {
+            None => {
+                let mut auto = lock(&self.auto);
+                if auto.cooldown {
+                    if !busy {
+                        auto.cooldown = false;
+                    }
+                    return;
+                }
+                drop(auto);
+                if busy && let Err(err) = self.begin(Origin::Auto) {
+                    self.events.send(AppEvent::RecordingError(err));
+                    lock(&self.auto).cooldown = true;
+                }
+            }
+            Some(Origin::Manual) => {}
+            Some(Origin::Auto) => {
+                let mut auto = lock(&self.auto);
+                if busy {
+                    auto.free_since = None;
+                    return;
+                }
+                let since = *auto.free_since.get_or_insert_with(Instant::now);
+                drop(auto);
+                if since.elapsed() >= FREE_GRACE
+                    && let Err(err) = self.finish(false)
+                {
+                    self.events.send(AppEvent::RecordingError(err));
+                }
+            }
+        }
+    }
+}

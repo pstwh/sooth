@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=sooth
+Comment=Notas em markdown compatíveis com o Obsidian, com gravação e transcrição
+Exec=@BIN@/sooth %F
+Icon=sooth
+Terminal=false
+Categories=Office;TextEditor;
+StartupWMClass=sooth

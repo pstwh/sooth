@@ -1,0 +1,959 @@
+use egui::{Align, Frame, Layout, Margin, RichText, ScrollArea, Ui};
+use sooth_api::theme::{self, Palette};
+use sooth_api::{icons, widgets};
+
+use crate::app::App;
+use crate::commands;
+use crate::views::center::page_header;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    General,
+    Files,
+    Daily,
+    Audio,
+    Sync,
+    Plugins,
+    Mcp,
+    Keys,
+}
+
+#[derive(Default)]
+pub struct SettingsUi {
+    pub section: Section,
+    pub plugin_dir_input: String,
+    pub show_token: bool,
+}
+
+fn row(ui: &mut Ui, title: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
+    widgets::form_row(ui, title, detail, control);
+}
+
+fn group(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    widgets::group(ui, add);
+    ui.add_space(14.0);
+}
+
+fn combo(ui: &mut Ui, id: &str, value: &mut String, options: &[(&str, &str)]) -> bool {
+    let current = options
+        .iter()
+        .find(|(v, _)| *v == value.as_str())
+        .map(|(_, l)| l.to_string())
+        .unwrap_or_else(|| value.clone());
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(current)
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for (option, label) in options {
+                if ui.selectable_label(value.as_str() == *option, *label).clicked() {
+                    *value = option.to_string();
+                    changed = true;
+                }
+            }
+        });
+    changed
+}
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
+    page_header(ui, "Ajustes", "Preferências do app, do cofre e dos plugins.");
+    ui.add_space(10.0);
+    let mut section = app.settings_ui.section;
+    widgets::segmented(
+        ui,
+        "settings-section",
+        &mut section,
+        &[
+            (Section::General, "Geral"),
+            (Section::Files, "Arquivos e links"),
+            (Section::Daily, "Diário e modelos"),
+            (Section::Audio, "Áudio"),
+            (Section::Sync, "Sincronização"),
+            (Section::Plugins, "Plugins"),
+            (Section::Mcp, "Assistente"),
+            (Section::Keys, "Atalhos"),
+        ],
+    );
+    app.settings_ui.section = section;
+    ui.add_space(12.0);
+    ScrollArea::vertical()
+        .id_salt("settings")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_max_width((ui.available_width() - 14.0).min(780.0));
+            match section {
+                Section::General => general(app, ui, &ctx),
+                Section::Files => files(app, ui),
+                Section::Daily => daily(app, ui),
+                Section::Audio => audio(app, ui),
+                Section::Sync => sync(app, ui),
+                Section::Plugins => plugins(app, ui),
+                Section::Mcp => mcp(app, ui),
+                Section::Keys => keys(app, ui),
+            }
+        });
+}
+
+fn general(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
+    widgets::section_title(ui, "Aparência");
+    group(ui, |ui| {
+        row(ui, "Tema", "Segue o sistema por padrão", |ui| {
+            let mut theme_choice = app.settings.theme.clone();
+            if combo(
+                ui,
+                "theme",
+                &mut theme_choice,
+                &[("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro")],
+            ) {
+                app.set_theme(ctx, &theme_choice);
+            }
+        });
+        widgets::separator(ui);
+        row(ui, "Tamanho da fonte", "Ctrl+= e Ctrl+- também ajustam", |ui| {
+            let mut size = app.settings.editor_font_size;
+            if ui.add(egui::Slider::new(&mut size, 11.0..=24.0).step_by(0.5)).changed() {
+                app.settings.editor_font_size = size;
+                app.save_settings();
+            }
+        });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Largura de leitura",
+            "Limita o texto a uma coluna confortável",
+            |ui| {
+                if widgets::toggle(ui, &mut app.settings.readable_width).changed() {
+                    app.save_settings();
+                }
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Modo padrão ao abrir notas", "", |ui| {
+            let mut mode = app.settings.default_mode.clone();
+            if combo(
+                ui,
+                "default-mode",
+                &mut mode,
+                &[("source", "Edição"), ("reading", "Leitura"), ("split", "Dividido")],
+            ) {
+                app.settings.default_mode = mode;
+                app.save_settings();
+            }
+        });
+    });
+    widgets::section_title(ui, "Janela");
+    group(ui, |ui| {
+        row(
+            ui,
+            "Manter na bandeja ao fechar",
+            "A gravação automática continua com a janela fechada",
+            |ui| {
+                if widgets::toggle(ui, &mut app.settings.keep_in_tray).changed() {
+                    app.save_settings();
+                }
+            },
+        );
+    });
+    widgets::section_title(ui, "Cofre");
+    group(ui, |ui| {
+        let root = app
+            .vault
+            .as_ref()
+            .map(|v| v.root.to_string_lossy().to_string())
+            .unwrap_or_default();
+        row(ui, "Pasta do cofre", &root, |ui| {
+            if widgets::Button::new("Abrir")
+                .icon(icons::FOLDER_OPEN)
+                .small()
+                .show(ui)
+                .clicked()
+            {
+                commands::run(app, ctx, "open-vault-folder");
+            }
+            if widgets::Button::new("Trocar").small().show(ui).clicked() {
+                commands::run(app, ctx, "switch-vault");
+            }
+        });
+    });
+}
+
+fn save_app_key(app: &mut App, key: &str, value: serde_json::Value) {
+    let Some(vault) = &mut app.vault else {
+        return;
+    };
+    if let Err(err) = sooth_vault::config::save_app_key(&vault.root, key, value) {
+        app.error(err.to_string());
+        return;
+    }
+    vault.reload_config();
+}
+
+fn files(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let Some(vault) = &app.vault else {
+        return;
+    };
+    let mut config = vault.app.clone();
+    ui.label(
+        RichText::new("Estas opções ficam em .obsidian/app.json, as mesmas do Obsidian.")
+            .font(theme::regular(12.0))
+            .color(palette.text_secondary),
+    );
+    ui.add_space(8.0);
+    let mut changes: Vec<(&str, serde_json::Value)> = Vec::new();
+    group(ui, |ui| {
+        row(ui, "Local de novas notas", "", |ui| {
+            if combo(
+                ui,
+                "new-location",
+                &mut config.new_file_location,
+                &[
+                    ("root", "Raiz do cofre"),
+                    ("current", "Mesma pasta da nota atual"),
+                    ("folder", "Pasta específica"),
+                ],
+            ) {
+                changes.push(("newFileLocation", config.new_file_location.clone().into()));
+            }
+        });
+        if config.new_file_location == "folder" {
+            widgets::separator(ui);
+            row(ui, "Pasta para novas notas", "", |ui| {
+                if widgets::text_field(ui, "new-folder-path", &mut config.new_file_folder, "Notas", 220.0).lost_focus()
+                {
+                    changes.push(("newFileFolderPath", config.new_file_folder.clone().into()));
+                }
+            });
+        }
+        widgets::separator(ui);
+        row(
+            ui,
+            "Pasta de anexos",
+            "\"/\" = raiz, \"./\" = pasta da nota, \"./Assets\" = subpasta da nota",
+            |ui| {
+                if widgets::text_field(ui, "attachments", &mut config.attachment_folder, "/", 220.0).lost_focus() {
+                    changes.push(("attachmentFolderPath", config.attachment_folder.clone().into()));
+                }
+            },
+        );
+    });
+    group(ui, |ui| {
+        row(ui, "Formato dos novos links", "", |ui| {
+            if combo(
+                ui,
+                "link-format",
+                &mut config.new_link_format,
+                &[
+                    ("shortest", "Caminho mais curto"),
+                    ("relative", "Relativo à nota"),
+                    ("absolute", "Absoluto no cofre"),
+                ],
+            ) {
+                changes.push(("newLinkFormat", config.new_link_format.clone().into()));
+            }
+        });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Usar [[wikilinks]]",
+            "Desligado gera links markdown [nome](caminho.md)",
+            |ui| {
+                let mut wiki = !config.use_markdown_links;
+                if widgets::toggle(ui, &mut wiki).changed() {
+                    changes.push(("useMarkdownLinks", (!wiki).into()));
+                }
+            },
+        );
+        widgets::separator(ui);
+        row(
+            ui,
+            "Atualizar links ao renomear",
+            "Reescreve os links em todas as notas",
+            |ui| {
+                if widgets::toggle(ui, &mut config.always_update_links).changed() {
+                    changes.push(("alwaysUpdateLinks", config.always_update_links.into()));
+                }
+            },
+        );
+    });
+    for (key, value) in changes {
+        save_app_key(app, key, value);
+    }
+}
+
+fn daily(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let Some(vault) = &app.vault else {
+        return;
+    };
+    let mut daily = vault.daily.clone();
+    let mut templates = vault.templates.clone();
+    let mut save_daily = false;
+    let mut save_templates = false;
+    ui.label(
+        RichText::new("Compatível com os plugins nativos \"Notas diárias\" e \"Modelos\" do Obsidian.")
+            .font(theme::regular(12.0))
+            .color(palette.text_secondary),
+    );
+    ui.add_space(8.0);
+    widgets::section_title(ui, "Notas diárias");
+    group(ui, |ui| {
+        let preview = sooth_vault::moment::format(sooth_vault::moment::now(), &daily.format);
+        row(ui, "Formato do nome", &format!("Hoje: {preview}"), |ui| {
+            save_daily |= widgets::text_field(ui, "daily-format", &mut daily.format, "YYYY-MM-DD", 220.0).lost_focus();
+        });
+        widgets::separator(ui);
+        row(ui, "Pasta", "", |ui| {
+            save_daily |= widgets::text_field(ui, "daily-folder", &mut daily.folder, "Diário", 220.0).lost_focus();
+        });
+        widgets::separator(ui);
+        row(ui, "Modelo", "Caminho de uma nota usada como modelo", |ui| {
+            save_daily |=
+                widgets::text_field(ui, "daily-template", &mut daily.template, "Modelos/Diário", 220.0).lost_focus();
+        });
+    });
+    widgets::section_title(ui, "Modelos");
+    group(ui, |ui| {
+        row(ui, "Pasta de modelos", "Alt+T insere um modelo na nota", |ui| {
+            save_templates |=
+                widgets::text_field(ui, "templates-folder", &mut templates.folder, "Modelos", 220.0).lost_focus();
+        });
+        widgets::separator(ui);
+        row(ui, "Formato de {{date}}", "", |ui| {
+            save_templates |=
+                widgets::text_field(ui, "templates-date", &mut templates.date_format, "YYYY-MM-DD", 220.0).lost_focus();
+        });
+        widgets::separator(ui);
+        row(ui, "Formato de {{time}}", "", |ui| {
+            save_templates |=
+                widgets::text_field(ui, "templates-time", &mut templates.time_format, "HH:mm", 220.0).lost_focus();
+        });
+    });
+    let Some(vault) = &mut app.vault else {
+        return;
+    };
+    if save_daily && let Err(err) = sooth_vault::config::save_daily(&vault.root, &daily) {
+        app.error(err.to_string());
+        return;
+    }
+    if save_templates && let Err(err) = sooth_vault::config::save_templates(&vault.root, &templates) {
+        app.error(err.to_string());
+        return;
+    }
+    if save_daily || save_templates {
+        vault.reload_config();
+    }
+}
+
+fn audio(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let mut audio = app.settings.audio.clone();
+    widgets::section_title(ui, "Gravação");
+    group(ui, |ui| {
+        row(
+            ui,
+            "Gravação automática",
+            "Grava quando outro app usa o microfone (reuniões) e cria uma nota de reunião",
+            |ui| {
+                widgets::toggle(ui, &mut audio.auto_record);
+            },
+        );
+        if let Some(err) = app.recording.auto_detect_error.lock().ok().and_then(|e| e.clone()) {
+            ui.label(
+                RichText::new(format!("Detecção indisponível: {err}"))
+                    .font(theme::regular(11.5))
+                    .color(palette.orange),
+            );
+        }
+        widgets::separator(ui);
+        row(
+            ui,
+            "Duração mínima (automática)",
+            "Gravações automáticas mais curtas são descartadas",
+            |ui| {
+                let mut seconds = audio.min_seconds as f32;
+                if ui
+                    .add(egui::Slider::new(&mut seconds, 0.0..=300.0).suffix(" s"))
+                    .changed()
+                {
+                    audio.min_seconds = seconds as i64;
+                }
+            },
+        );
+        widgets::separator(ui);
+        row(
+            ui,
+            "Áudio do sistema",
+            "Separado em canais (microfone à esquerda) ou mixado",
+            |ui| {
+                combo(
+                    ui,
+                    "mix-mode",
+                    &mut audio.mix_mode,
+                    &[("stereo_split", "Canais separados"), ("mono_sum", "Mixado (mono)")],
+                );
+            },
+        );
+        widgets::separator(ui);
+        row(
+            ui,
+            "Pasta das gravações",
+            "Vazio usa a pasta de anexos do cofre",
+            |ui| {
+                widgets::text_field(
+                    ui,
+                    "rec-folder",
+                    &mut audio.recordings_folder,
+                    "Anexos/Gravações",
+                    220.0,
+                );
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Pasta das notas de reunião", "", |ui| {
+            widgets::text_field(ui, "meetings-folder", &mut audio.meetings_folder, "Reuniões", 220.0);
+        });
+    });
+    widgets::section_title(ui, "Transcrição");
+    group(ui, |ui| {
+        row(ui, "Transcrever automaticamente", "Ao terminar cada gravação", |ui| {
+            widgets::toggle(ui, &mut audio.auto_transcribe);
+        });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Onde transcrever",
+            "Servidor (sooth-asr-server) ou modelo local via llama.cpp",
+            |ui| {
+                combo(
+                    ui,
+                    "stt-mode",
+                    &mut audio.stt_mode,
+                    &[("remote", "Servidor"), ("local", "Local")],
+                );
+            },
+        );
+        widgets::separator(ui);
+        if audio.stt_mode == "remote" {
+            row(ui, "URL do servidor", "", |ui| {
+                widgets::text_field(ui, "stt-url", &mut audio.stt_url, "http://127.0.0.1:8765", 260.0);
+            });
+        } else {
+            row(ui, "Modelo", "Baixado pelo llama-server no primeiro uso", |ui| {
+                combo(
+                    ui,
+                    "stt-model",
+                    &mut audio.local_model,
+                    &[
+                        (sooth_transcribe::local::DEFAULT_MODEL, "Qwen3-ASR 1.7B"),
+                        (sooth_transcribe::local::SMALL_MODEL, "Qwen3-ASR 0.6B"),
+                    ],
+                );
+            });
+            widgets::separator(ui);
+            row(ui, "llama-server", "Vazio procura no PATH", |ui| {
+                widgets::text_field(ui, "llama-bin", &mut audio.llama_bin, "/usr/bin/llama-server", 260.0);
+            });
+        }
+        widgets::separator(ui);
+        row(ui, "Idioma", "Código como pt, en; vazio detecta", |ui| {
+            widgets::text_field(ui, "stt-lang", &mut audio.stt_language, "pt", 120.0);
+        });
+    });
+    if audio != app.settings.audio {
+        app.settings.audio = audio;
+        app.save_settings();
+        app.update_destination();
+    }
+}
+
+fn sync(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let source = match app.sync_ui.source {
+        Some(sooth_sync::SettingsSource::Sooth) => "Configuração própria do sooth (.sooth/sync.json).",
+        Some(sooth_sync::SettingsSource::ObsidianGit) => "Usando as configurações do plugin obsidian-git deste cofre.",
+        _ => "Valores padrão do obsidian-git.",
+    };
+    ui.label(
+        RichText::new(source)
+            .font(theme::regular(12.0))
+            .color(palette.text_secondary),
+    );
+    ui.add_space(8.0);
+    let mut settings = app.sync_ui.settings.clone();
+    widgets::section_title(ui, "Automático");
+    group(ui, |ui| {
+        row(
+            ui,
+            "Sincronizar a cada (min)",
+            "Commit, pull e push. 0 desliga (autoSaveInterval)",
+            |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut settings.auto_save_interval)
+                        .range(0.0..=1440.0)
+                        .speed(1.0),
+                );
+            },
+        );
+        widgets::separator(ui);
+        row(
+            ui,
+            "Contar a partir da última edição",
+            "autoBackupAfterFileChange",
+            |ui| {
+                widgets::toggle(ui, &mut settings.auto_backup_after_file_change);
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Pull a cada (min)", "0 desliga (autoPullInterval)", |ui| {
+            ui.add(
+                egui::DragValue::new(&mut settings.auto_pull_interval)
+                    .range(0.0..=1440.0)
+                    .speed(1.0),
+            );
+        });
+        widgets::separator(ui);
+        row(ui, "Pull ao abrir o cofre", "", |ui| {
+            widgets::toggle(ui, &mut settings.auto_pull_on_boot);
+        });
+    });
+    widgets::section_title(ui, "Commits");
+    group(ui, |ui| {
+        row(
+            ui,
+            "Mensagem",
+            "{{date}}, {{hostname}}, {{numFiles}}, {{files}}",
+            |ui| {
+                widgets::text_field(
+                    ui,
+                    "commit-msg",
+                    &mut settings.commit_message,
+                    "vault backup: {{date}}",
+                    260.0,
+                );
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Mensagem automática", "", |ui| {
+            widgets::text_field(
+                ui,
+                "auto-commit-msg",
+                &mut settings.auto_commit_message,
+                "vault backup: {{date}}",
+                260.0,
+            );
+        });
+        widgets::separator(ui);
+        row(ui, "Formato da data", "", |ui| {
+            widgets::text_field(
+                ui,
+                "commit-date",
+                &mut settings.commit_date_format,
+                "YYYY-MM-DD HH:mm:ss",
+                260.0,
+            );
+        });
+        widgets::separator(ui);
+        row(ui, "Listar arquivos no corpo", "", |ui| {
+            widgets::toggle(ui, &mut settings.list_changed_files_in_message_body);
+        });
+    });
+    widgets::section_title(ui, "Pull e push");
+    group(ui, |ui| {
+        row(ui, "Método de integração", "", |ui| {
+            let mut method = match settings.sync_method {
+                sooth_sync::SyncMethod::Merge => "merge".to_string(),
+                sooth_sync::SyncMethod::Rebase => "rebase".to_string(),
+                sooth_sync::SyncMethod::Reset => "reset".to_string(),
+            };
+            if combo(
+                ui,
+                "sync-method",
+                &mut method,
+                &[
+                    ("merge", "Merge"),
+                    ("rebase", "Rebase"),
+                    ("reset", "Reset (sobrescreve local)"),
+                ],
+            ) {
+                settings.sync_method = match method.as_str() {
+                    "rebase" => sooth_sync::SyncMethod::Rebase,
+                    "reset" => sooth_sync::SyncMethod::Reset,
+                    _ => sooth_sync::SyncMethod::Merge,
+                };
+            }
+        });
+        widgets::separator(ui);
+        row(ui, "Pull antes do push", "", |ui| {
+            widgets::toggle(ui, &mut settings.pull_before_push);
+        });
+        widgets::separator(ui);
+        row(ui, "Desativar push", "", |ui| {
+            widgets::toggle(ui, &mut settings.disable_push);
+        });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Subpasta do repositório",
+            "basePath do obsidian-git; vazio = raiz do cofre",
+            |ui| {
+                widgets::text_field(ui, "base-path", &mut settings.base_path, "", 220.0);
+            },
+        );
+    });
+    widgets::section_title(ui, "GitHub");
+    group(ui, |ui| {
+        row(ui, "Remoto (origin)", "", |ui| {
+            if widgets::Button::new("Salvar").small().show(ui).clicked() {
+                let url = app.sync_ui.remote_input.clone();
+                app.run_sync(crate::services::sync::Operation::SetRemote(url));
+            }
+            widgets::text_field(
+                ui,
+                "remote-url",
+                &mut app.sync_ui.remote_input,
+                "git@github.com:voce/cofre.git",
+                260.0,
+            );
+        });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Token (HTTPS)",
+            "Personal access token para repositórios privados via https://github.com. Fica só neste computador.",
+            |ui| {
+                if widgets::icon_button(
+                    ui,
+                    if app.settings_ui.show_token {
+                        icons::EYE_SLASH
+                    } else {
+                        icons::EYE
+                    },
+                    "Mostrar",
+                )
+                .clicked()
+                {
+                    app.settings_ui.show_token = !app.settings_ui.show_token;
+                }
+                let response = if app.settings_ui.show_token {
+                    widgets::text_field(ui, "gh-token", &mut app.settings.github_token, "ghp_…", 220.0)
+                } else {
+                    widgets::password_field(ui, "gh-token", &mut app.settings.github_token, "ghp_…", 220.0)
+                };
+                if response.lost_focus() {
+                    app.save_settings();
+                }
+            },
+        );
+    });
+    ui.horizontal(|ui| {
+        if widgets::Button::new("Gravar também no obsidian-git")
+            .small()
+            .show(ui)
+            .on_hover_text("Atualiza .obsidian/plugins/obsidian-git/data.json")
+            .clicked()
+            && let Some(vault) = &app.vault
+        {
+            match sooth_sync::write_obsidian_settings(&vault.root, &settings) {
+                Ok(()) => app.notify("Configurações copiadas para o obsidian-git"),
+                Err(err) => app.error(err.to_string()),
+            }
+        }
+    });
+    if settings != app.sync_ui.settings {
+        let base_changed = settings.base_path != app.sync_ui.settings.base_path;
+        app.sync_ui.settings = settings.clone();
+        if let Some(vault) = &app.vault
+            && let Err(err) = sooth_sync::save_settings(&vault.root, &settings)
+        {
+            app.error(err.to_string());
+        }
+        app.sync_ui.source = Some(sooth_sync::SettingsSource::Sooth);
+        if base_changed {
+            app.load_sync_settings();
+        }
+    }
+}
+
+fn plugins(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    ui.label(
+        RichText::new("Plugins são bibliotecas Rust (.so/.dll) que implementam o contrato sooth-api. O sooth procura nestas pastas:")
+            .font(theme::regular(12.0))
+            .color(palette.text_secondary),
+    );
+    for dir in app.settings.plugin_search_dirs() {
+        ui.label(
+            RichText::new(dir.to_string_lossy())
+                .font(theme::mono(11.5))
+                .color(palette.text_tertiary),
+        );
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        widgets::text_field(
+            ui,
+            "plugin-dir",
+            &mut app.settings_ui.plugin_dir_input,
+            "/caminho/para/sooth-plugins/target/release",
+            360.0,
+        );
+        if widgets::Button::new("Adicionar pasta").small().show(ui).clicked()
+            && !app.settings_ui.plugin_dir_input.trim().is_empty()
+        {
+            let dir = app.settings_ui.plugin_dir_input.trim().to_string();
+            app.settings.plugin_dirs.push(dir);
+            app.settings_ui.plugin_dir_input.clear();
+            app.save_settings();
+            commands::run(app, &ui.ctx().clone(), "rescan-plugins");
+        }
+        if widgets::Button::new("Procurar de novo")
+            .icon(icons::ARROW_CLOCKWISE)
+            .small()
+            .show(ui)
+            .clicked()
+        {
+            commands::run(app, &ui.ctx().clone(), "rescan-plugins");
+        }
+    });
+    ui.add_space(12.0);
+    if app.plugins.plugins.is_empty() {
+        widgets::empty_state(
+            ui,
+            icons::PUZZLE_PIECE,
+            "Nenhum plugin carregado",
+            "Compile sooth-plugins e aponte a pasta target/release.",
+        );
+    }
+    let mut toggled: Option<(usize, bool)> = None;
+    for index in 0..app.plugins.plugins.len() {
+        let (manifest, enabled, has_settings, path) = {
+            let entry = &app.plugins.plugins[index];
+            (
+                entry.manifest.clone(),
+                entry.enabled,
+                entry.has_settings,
+                entry.path.clone(),
+            )
+        };
+        Frame::new()
+            .fill(palette.well)
+            .corner_radius(12)
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(icons::PUZZLE_PIECE)
+                            .font(theme::regular(16.0))
+                            .color(palette.accent),
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(format!("{} {}", manifest.name, manifest.version))
+                                .font(theme::semibold(13.5))
+                                .color(palette.text),
+                        );
+                        ui.label(
+                            RichText::new(&manifest.description)
+                                .font(theme::regular(12.0))
+                                .color(palette.text_secondary),
+                        );
+                        ui.label(
+                            RichText::new(path.to_string_lossy())
+                                .font(theme::mono(10.5))
+                                .color(palette.text_tertiary),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut on = enabled;
+                        if widgets::toggle(ui, &mut on).changed() {
+                            toggled = Some((index, on));
+                        }
+                    });
+                });
+                if enabled && has_settings {
+                    ui.add_space(6.0);
+                    widgets::separator(ui);
+                    ui.add_space(6.0);
+                    app.with_plugin_context(|plugins, cx| {
+                        plugins.with(index, cx, |plugin, host| plugin.settings_ui(ui, host))
+                    });
+                }
+            });
+        ui.add_space(8.0);
+    }
+    if !app.plugins.errors.is_empty() {
+        widgets::section_title(ui, "Não carregados");
+        for (path, error) in app.plugins.errors.clone() {
+            ui.label(
+                RichText::new(path.to_string_lossy())
+                    .font(theme::mono(11.0))
+                    .color(palette.text_secondary),
+            );
+            ui.label(RichText::new(error).font(theme::regular(11.5)).color(palette.orange));
+            ui.add_space(4.0);
+        }
+    }
+    if let Some((index, on)) = toggled {
+        let id = app.plugins.plugins[index].manifest.id.clone();
+        app.settings.disabled_plugins.retain(|d| d != &id);
+        if !on {
+            app.settings.disabled_plugins.push(id);
+            app.with_plugin_context(|plugins, cx| plugins.with(index, cx, |plugin, host| plugin.unload(host)));
+            app.plugins.plugins[index].loaded_for = None;
+            app.plugins.plugins[index].enabled = false;
+        } else {
+            app.plugins.plugins[index].enabled = true;
+            app.with_plugin_context(|plugins, cx| plugins.ensure_loaded(cx));
+        }
+        app.save_settings();
+    }
+}
+
+fn mcp(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    ui.label(
+        RichText::new("O sooth-mcp deixa um assistente (Claude, por exemplo) usar este cofre como a sua memória: buscar e ler notas, seguir links e menções, consultar tarefas, gravações e transcrições, criar notas e guardar lembretes na nota do dia.")
+            .font(theme::regular(12.5))
+            .color(palette.text_secondary),
+    );
+    ui.add_space(8.0);
+    let binary = crate::services::mcp_http::binary_path();
+    let vault = app
+        .vault
+        .as_ref()
+        .map(|v| v.root.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let stdio = format!("claude mcp add sooth -- \"{}\" --vault \"{vault}\"", binary.display());
+    widgets::section_title(ui, "Claude Code (stdio)");
+    group(ui, |ui| {
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(RichText::new(&stdio).font(theme::mono(12.0)).color(palette.text)).wrap());
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if widgets::Button::new("Copiar comando")
+                .icon(icons::COPY)
+                .small()
+                .show(ui)
+                .clicked()
+            {
+                ui.ctx().copy_text(stdio.clone());
+            }
+            if !binary.exists() {
+                ui.label(
+                    RichText::new("sooth-mcp não encontrado ao lado do app; rode make build")
+                        .font(theme::regular(11.5))
+                        .color(palette.orange),
+                );
+            }
+        });
+        ui.add_space(4.0);
+    });
+    widgets::section_title(ui, "Seu dia");
+    let mut briefing = app.settings.briefing;
+    group(ui, |ui| {
+        row(
+            ui,
+            "Resumo do dia ao abrir",
+            "Na primeira abertura do dia, o assistente escolhido (Claude Code ou Codex) lê notas, tarefas e conexões e mostra o que está previsto",
+            |ui| {
+                if widgets::toggle(ui, &mut briefing).changed() {
+                    app.settings.briefing = briefing;
+                    app.save_settings();
+                }
+            },
+        );
+    });
+    widgets::section_title(ui, "HTTP");
+    let mut enabled = app.settings.mcp_http;
+    let mut changed = false;
+    group(ui, |ui| {
+        row(
+            ui,
+            "Servir via HTTP enquanto o app estiver aberto",
+            "Para clientes que falam MCP por HTTP",
+            |ui| {
+                changed |= widgets::toggle(ui, &mut enabled).changed();
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Porta", "", |ui| {
+            if widgets::text_field(ui, "mcp-port", &mut app.settings.mcp_port, "8976", 90.0).lost_focus() {
+                changed = true;
+            }
+        });
+        if enabled {
+            let url = format!("http://127.0.0.1:{}/mcp", app.settings.mcp_port);
+            widgets::separator(ui);
+            row(ui, "Endereço", &url, |ui| {
+                let running = app.mcp.running();
+                ui.label(
+                    RichText::new(if running { "ativo" } else { "parado" })
+                        .font(theme::medium(12.0))
+                        .color(if running { palette.green } else { palette.orange }),
+                );
+                if widgets::Button::new("Copiar").small().show(ui).clicked() {
+                    ui.ctx()
+                        .copy_text(format!("claude mcp add --transport http sooth {url}"));
+                }
+            });
+        }
+    });
+    if changed {
+        app.settings.mcp_http = enabled;
+        app.save_settings();
+        app.sync_mcp();
+    }
+}
+
+fn keys(_app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    group(ui, |ui| {
+        for builtin in commands::BUILTINS.iter().filter(|b| b.keys.is_some()) {
+            ui.horizontal(|ui| {
+                ui.set_min_height(26.0);
+                ui.label(
+                    RichText::new(builtin.icon)
+                        .font(theme::regular(13.0))
+                        .color(palette.text_secondary),
+                );
+                ui.label(
+                    RichText::new(builtin.name)
+                        .font(theme::regular(13.0))
+                        .color(palette.text),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(commands::shortcut_label(builtin.keys))
+                            .font(theme::mono(12.0))
+                            .color(palette.text_secondary),
+                    );
+                });
+            });
+        }
+        for (label, keys) in [
+            ("Negrito / itálico", "Ctrl+B / Ctrl+I"),
+            ("Inserir link", "Ctrl+K"),
+            ("Alternar tarefa", "Ctrl+Enter"),
+            ("Seguir link no editor", "Ctrl+clique"),
+            ("Abrir link em nova aba", "Ctrl+Shift+clique / botão do meio"),
+            ("Ir para aba 1..9", "Ctrl+1..9"),
+            ("Aba anterior", "Ctrl+Shift+Tab"),
+        ] {
+            ui.horizontal(|ui| {
+                ui.set_min_height(26.0);
+                ui.label(RichText::new(label).font(theme::regular(13.0)).color(palette.text));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(keys)
+                            .font(theme::mono(12.0))
+                            .color(palette.text_secondary),
+                    );
+                });
+            });
+        }
+    });
+}

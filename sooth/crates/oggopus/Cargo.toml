@@ -1,0 +1,8 @@
+[package]
+name = "oggopus"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+opus.workspace = true
+serde_json.workspace = true

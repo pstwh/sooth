@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["sooth/crates/*", "sooth-plugins/excalidraw", "sooth-plugins/kanban", "sooth-plugins/canvas"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Paulo Alves"]
+license = "MIT"
+
+[workspace.dependencies]
+oggopus = { path = "sooth/crates/oggopus" }
+sooth-audio = { path = "sooth/crates/sooth-audio" }
+sooth-transcribe = { path = "sooth/crates/sooth-transcribe" }
+sooth-api = { path = "sooth/crates/sooth-api" }
+sooth-vault = { path = "sooth/crates/sooth-vault" }
+mcp-server = { path = "sooth/crates/mcp-server" }
+sooth-sync = { path = "sooth/crates/sooth-sync" }
+excalidraw-format = { path = "sooth/crates/excalidraw-format" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+ureq = { version = "3", features = ["json"] }
+tiny_http = "0.12"
+base64 = "0.22"
+libc = "0.2"
+opus = "0.4"
+libpulse-binding = "2"
+libpulse-simple-binding = "2"
+cpal = "0.18"
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui = { version = "=0.37.0", default-features = false, features = ["bytemuck", "default_fonts"] }
+regex = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["simd"] }
+walkdir = "2"
+notify = "8"
+libloading = "0.8"
+serde_yaml_ng = "0.10"
+portable-pty = "0.9"
+vt100 = "0.16"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
