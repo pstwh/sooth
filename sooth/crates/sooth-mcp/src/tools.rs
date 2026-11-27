@@ -415,6 +415,36 @@ pub fn definitions() -> Vec<Value> {
             &[],
         ),
         tool(
+            "timesheet_projects",
+            "Timesheet projects known to sooth (cached from the Timesheet page), the user's favorite projects first, plus the work window. Use the ids in create_timesheet_draft.",
+            json!({"query": {"type": "string", "description": "filter by project or client name"}}),
+            &[],
+        ),
+        tool(
+            "list_timesheet_drafts",
+            "Timesheet drafts staged in sooth for the user to review on the Horas (Timesheet) page, plus what is already on Timesheet for those days (from sooth's cache).",
+            json!({"from": {"type": "string", "description": "YYYY-MM-DD, default today"}, "to": {"type": "string", "description": "YYYY-MM-DD, default same as from"}}),
+            &[],
+        ),
+        tool(
+            "create_timesheet_draft",
+            "Stage an Timesheet time entry as a draft in sooth. Nothing is sent to Timesheet: the user reviews and sends it from the Horas page. Rejects slots outside the work window or overlapping entries already on Timesheet or other drafts; omit start to place it in the first free slot of the day. Description style: short human summary, then technical detail.",
+            json!({
+                "date": {"type": "string", "description": "YYYY-MM-DD"},
+                "minutes": {"type": "integer"},
+                "project": {"type": "string", "description": "project id or name from timesheet_projects"},
+                "description": {"type": "string"},
+                "start": {"type": "string", "description": "HH:MM, optional"}
+            }),
+            &["date", "minutes", "project", "description"],
+        ),
+        tool(
+            "delete_timesheet_draft",
+            "Remove a timesheet draft by id (from list_timesheet_drafts).",
+            json!({"id": {"type": "string"}}),
+            &["id"],
+        ),
+        tool(
             "recording_screens",
             "Screenshots captured during a recording (only when the screen changed), with their time offset and absolute file path (WebP). Open the paths with your image/file reading tool to see what was on screen; match the offsets with the [mm:ss] stamps of get_transcript.",
             json!({"id": {"type": "string", "description": "recording id from list_recordings or a sooth://recording/<id> link"}, "limit": {"type": "integer", "description": "default 40, evenly spread over the recording"}}),
@@ -655,6 +685,10 @@ impl Brain {
             "get_transcript" => self.get_transcript(args),
             "recording_screens" => self.recording_screens(args),
             "time_report" => self.time_report(args),
+            "timesheet_projects" => self.timesheet_projects(args),
+            "list_timesheet_drafts" => self.list_timesheet_drafts(args),
+            "create_timesheet_draft" => self.create_timesheet_draft(args),
+            "delete_timesheet_draft" => self.delete_timesheet_draft(args),
             "list_bookmarks" => self.list_bookmarks(),
             "unresolved_links" => self.unresolved_links(args),
             _ => Err(ToolError::Unknown),
@@ -1323,19 +1357,7 @@ impl Brain {
     }
 
     fn time_report(&self, args: &Value) -> ToolResult {
-        let parse = |key: &str| -> Result<Option<NaiveDate>, ToolError> {
-            match opt_text(args, key) {
-                Some(value) => NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-                    .map(Some)
-                    .map_err(|_| fail(format!("data inválida em {key}: use AAAA-MM-DD"))),
-                None => Ok(None),
-            }
-        };
-        let first = parse("from")?.unwrap_or_else(|| Local::now().date_naive());
-        let last = parse("to")?.unwrap_or(first);
-        if last < first || (last - first).num_days() > 92 {
-            return Err(fail("intervalo inválido (máximo de 93 dias)"));
-        }
+        let (first, last) = Self::date_range(args)?;
         let mut periods = sooth_time::read_range(&self.vault.root, first, last);
         if let Some(active) = sooth_time::active(&self.vault.root) {
             periods.push(active.into_period(Local::now()));
@@ -1379,6 +1401,150 @@ impl Brain {
             "total_minutes": total,
             "days": days,
         }))
+    }
+
+    fn date_range(args: &Value) -> Result<(NaiveDate, NaiveDate), ToolError> {
+        let parse = |key: &str| -> Result<Option<NaiveDate>, ToolError> {
+            match opt_text(args, key) {
+                Some(value) => NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
+                    .map(Some)
+                    .map_err(|_| fail(format!("data inválida em {key}: use AAAA-MM-DD"))),
+                None => Ok(None),
+            }
+        };
+        let first = parse("from")?.unwrap_or_else(|| Local::now().date_naive());
+        let last = parse("to")?.unwrap_or(first);
+        if last < first || (last - first).num_days() > 92 {
+            return Err(fail("intervalo inválido (máximo de 93 dias)"));
+        }
+        Ok((first, last))
+    }
+
+    fn timesheet_projects(&self, args: &Value) -> ToolResult {
+        let cache = sooth_timesheet::Cache::load();
+        let settings = sooth_timesheet::load_settings(&self.vault.root);
+        let query = opt_text(args, "query").unwrap_or("").to_lowercase();
+        let mut projects: Vec<&sooth_timesheet::CatalogProject> = cache
+            .projects
+            .iter()
+            .filter(|p| query.is_empty() || p.label().to_lowercase().contains(&query))
+            .collect();
+        projects.sort_by_key(|p| (!settings.favorites.contains(&p.id), p.label()));
+        if cache.projects.is_empty() {
+            return Err(fail(
+                "nenhum projeto do Timesheet em cache: abra a página Horas (Timesheet) no sooth e entre no Timesheet",
+            ));
+        }
+        Ok(json!({
+            "work_window": sooth_timesheet::work_window_text(),
+            "projects": projects.iter().take(200).map(|p| json!({
+                "id": p.id,
+                "name": p.name,
+                "client": p.client_name,
+                "favorite": settings.favorites.contains(&p.id),
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn list_timesheet_drafts(&self, args: &Value) -> ToolResult {
+        let (first, last) = Self::date_range(args)?;
+        let cache = sooth_timesheet::Cache::load();
+        let drafts: Vec<Value> = sooth_timesheet::load_drafts(&self.vault.root)
+            .into_iter()
+            .filter(|d| d.day() >= first && d.day() <= last)
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "date": d.day().format("%Y-%m-%d").to_string(),
+                    "start": d.start,
+                    "end": d.end(),
+                    "minutes": d.minutes,
+                    "project": d.project_name,
+                    "client": d.client_name,
+                    "description": d.description,
+                    "created_by": d.created_by,
+                    "failed": d.failed,
+                })
+            })
+            .collect();
+        let entries: Vec<Value> = cache
+            .entries_between(first, last)
+            .iter()
+            .map(|e| {
+                json!({
+                    "date": e.date.format("%Y-%m-%d").to_string(),
+                    "start": e.start,
+                    "end": e.end,
+                    "project": e.project,
+                    "client": e.client,
+                    "description": e.description,
+                })
+            })
+            .collect();
+        Ok(json!({"drafts": drafts, "on_timesheet": entries}))
+    }
+
+    fn create_timesheet_draft(&self, args: &Value) -> ToolResult {
+        let date = NaiveDate::parse_from_str(text(args, "date")?.trim(), "%Y-%m-%d")
+            .map_err(|_| fail("data inválida: use AAAA-MM-DD"))?;
+        let minutes = opt_int(args, "minutes", 0);
+        if !(5..=720).contains(&minutes) {
+            return Err(fail("minutes deve estar entre 5 e 720"));
+        }
+        let minutes = minutes as u32;
+        let description = text(args, "description")?.trim().to_string();
+        if description.is_empty() {
+            return Err(fail("descrição vazia"));
+        }
+        let cache = sooth_timesheet::Cache::load();
+        let project = sooth_timesheet::resolve_project(&cache.projects, text(args, "project")?).map_err(fail)?;
+        let drafts = sooth_timesheet::load_drafts(&self.vault.root);
+        let taken = sooth_timesheet::occupied(date, &cache.entries, &drafts, None, None);
+        let windows = sooth_timesheet::work_windows();
+        let start = match opt_text(args, "start") {
+            Some(start) => {
+                let start = sooth_timesheet::parse_clock(start).ok_or_else(|| fail("start inválido: use HH:MM"))?;
+                if let Some(problem) = sooth_timesheet::conflict(&windows, &taken, start, minutes) {
+                    return Err(fail(problem));
+                }
+                start
+            }
+            None => sooth_timesheet::first_free_slot(&windows, &taken, minutes)
+                .ok_or_else(|| fail(format!("{date}: sem horário livre na janela de trabalho")))?,
+        };
+        let draft = sooth_timesheet::Draft {
+            id: sooth_timesheet::new_draft_id(),
+            date: Some(date),
+            start: Some(sooth_timesheet::clock(start)),
+            minutes,
+            description,
+            project_id: Some(project.id),
+            client_id: Some(project.client_id),
+            project_name: project.name.clone(),
+            client_name: project.client_name.clone(),
+            created_by: "assistente".into(),
+            created_at: Local::now().to_rfc3339(),
+            failed: None,
+            source: None,
+        };
+        sooth_timesheet::save_draft(&self.vault.root, &draft).map_err(|e| fail(e.to_string()))?;
+        Ok(json!({
+            "id": draft.id,
+            "date": date.format("%Y-%m-%d").to_string(),
+            "start": draft.start,
+            "end": draft.end(),
+            "project": project.label(),
+            "note": "rascunho salvo; o usuário revisa e envia pela página Horas (Timesheet) do sooth",
+        }))
+    }
+
+    fn delete_timesheet_draft(&self, args: &Value) -> ToolResult {
+        let id = text(args, "id")?;
+        match sooth_timesheet::delete_draft(&self.vault.root, id.trim()) {
+            Ok(true) => Ok(json!({"deleted": id})),
+            Ok(false) => Err(fail(format!("rascunho {id} não encontrado"))),
+            Err(err) => Err(fail(err.to_string())),
+        }
     }
 
     fn recording_screens(&self, args: &Value) -> ToolResult {
@@ -1616,6 +1782,45 @@ mod tests {
         let transcript = ok(&mut brain, "get_transcript", json!({"audio": "Recording 1.ogg"}));
         assert_eq!(transcript["transcript"], "[00:00] olá\n[00:03] tchau");
         assert!(err(&mut brain, "get_transcript", json!({"audio": "Recording 2.ogg"})).contains("ainda não"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stages_timesheet_drafts() {
+        let (root, mut brain) = vault(&[("Nota.md", "x")]);
+        let cache_home = root.join("cache-home");
+        unsafe { std::env::set_var("XDG_CACHE_HOME", &cache_home) };
+        let cache = sooth_timesheet::Cache {
+            projects: vec![sooth_timesheet::CatalogProject {
+                id: 7,
+                name: "Plataforma de dados".into(),
+                client_id: 70,
+                client_name: "Cliente".into(),
+            }],
+            ..Default::default()
+        };
+        cache.save().unwrap();
+        let projects = ok(&mut brain, "timesheet_projects", json!({}));
+        assert_eq!(projects["projects"][0]["id"], 7);
+        let created = ok(
+            &mut brain,
+            "create_timesheet_draft",
+            json!({"date": "2026-11-26", "minutes": 60, "project": "dados", "description": "Pipeline: ingestão", "start": "09:00"}),
+        );
+        assert_eq!(created["end"], "10:00");
+        assert!(
+            err(
+                &mut brain,
+                "create_timesheet_draft",
+                json!({"date": "2026-11-26", "minutes": 30, "project": "7", "description": "x", "start": "09:30"}),
+            )
+            .contains("conflito")
+        );
+        let listed = ok(&mut brain, "list_timesheet_drafts", json!({"from": "2026-11-26"}));
+        assert_eq!(listed["drafts"][0]["created_by"], "assistente");
+        let id = listed["drafts"][0]["id"].as_str().unwrap().to_string();
+        ok(&mut brain, "delete_timesheet_draft", json!({"id": id}));
+        assert!(sooth_timesheet::load_drafts(&root).is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 

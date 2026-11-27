@@ -189,6 +189,7 @@ pub trait Host {
     fn resolve_proposal(&mut self, _id: &str, _accepted: bool) {}
     fn cache_dir(&self) -> PathBuf;
     fn render_markdown(&mut self, ui: &mut egui::Ui, markdown: &str, source: &Path);
+    fn ask_assistant(&mut self, _prompt: &str) {}
     fn is_dark(&self) -> bool;
 }
 

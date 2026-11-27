@@ -77,9 +77,6 @@ Ajustes > Áudio > "Importar da aplicação legada" (ou a paleta) lê o banco da
 - os cards viram o quadro `Aplicação legada.md` (colunas, tags, descrição e arquivados) e o histórico de tempo de cada card entra no registro de tempo;
 - rodar de novo só traz o que ainda não foi importado.
 
-
-
-
 ## Sincronização com o GitHub
 
 Funciona como o plugin obsidian-git, usando o `git` do sistema (as chaves SSH e o credential helper que você já usa):
@@ -145,6 +142,7 @@ Sem `--vault`, usa a variável `SOOTH_VAULT` ou o último cofre aberto no sooth 
 | `list_recordings` / `get_transcript` | Gravações (dentro e fora do cofre), notas que as citam, se já foram transcritas e o texto da transcrição |
 | `recording_screens` | Telas capturadas numa gravação, com o momento e o caminho do arquivo para o assistente abrir |
 | `time_report` | O que foi feito dia a dia: tempo por card e projeto e as gravações de cada dia |
+| `list_timesheet_drafts` / `create_timesheet_draft` / `delete_timesheet_draft` | Rascunhos de lançamento: o assistente monta, você revisa e envia na página Horas |
 | `list_bookmarks` | Favoritos |
 | `unresolved_links` | Links para notas que ainda não existem (ideias pendentes) |
 

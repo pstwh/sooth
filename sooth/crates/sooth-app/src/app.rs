@@ -1232,6 +1232,14 @@ impl App {
                     self.left = LeftPanel::Search;
                     self.settings.left_open = true;
                 }
+                HostAction::AskAssistant(prompt) => {
+                    self.home = Some(Home::Assistant);
+                    self.assistant.focus_next = true;
+                    match self.assistant.session.as_ref() {
+                        Some(session) if self.assistant.pending_paste.is_none() => session.paste(&prompt),
+                        _ => self.assistant.pending_paste = Some(prompt),
+                    }
+                }
                 HostAction::OpenUrl(url) => match sooth_recordings::id_from_url(&url) {
                     Some(id) => self.open_recording(&id),
                     None => media::open_url(&url),

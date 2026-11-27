@@ -21,6 +21,7 @@ pub enum HostAction {
     Transcribe(String),
     OpenTag(String),
     OpenUrl(String),
+    AskAssistant(String),
     ScrollTo { path: String, line: usize },
 }
 
@@ -197,6 +198,10 @@ impl Host for Bridge<'_, '_> {
 
     fn open_url(&mut self, url: &str) {
         self.cx.actions.push(HostAction::OpenUrl(url.to_string()));
+    }
+
+    fn ask_assistant(&mut self, prompt: &str) {
+        self.cx.actions.push(HostAction::AskAssistant(prompt.to_string()));
     }
 
     fn active_file(&self) -> Option<PathBuf> {
