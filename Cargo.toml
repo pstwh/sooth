@@ -18,6 +18,7 @@ mcp-server = { path = "sooth/crates/mcp-server" }
 sooth-sync = { path = "sooth/crates/sooth-sync" }
 excalidraw-format = { path = "sooth/crates/excalidraw-format" }
 sooth-recordings = { path = "sooth/crates/sooth-recordings" }
+sooth-screen = { path = "sooth/crates/sooth-screen" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

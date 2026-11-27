@@ -125,6 +125,8 @@ pub fn default_plugin_dir() -> PathBuf {
 #[serde(default)]
 pub struct AudioSettings {
     pub auto_record: bool,
+    pub screen_auto: bool,
+    pub screen_manual: bool,
     pub min_seconds: i64,
     pub mix_mode: String,
     pub meetings_folder: String,
@@ -140,6 +142,8 @@ impl Default for AudioSettings {
     fn default() -> Self {
         Self {
             auto_record: false,
+            screen_auto: true,
+            screen_manual: false,
             min_seconds: 20,
             mix_mode: "stereo_split".into(),
             meetings_folder: "Reuniões".into(),

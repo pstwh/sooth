@@ -409,6 +409,12 @@ pub fn definitions() -> Vec<Value> {
             &["audio"],
         ),
         tool(
+            "recording_screens",
+            "Screenshots captured during a recording (only when the screen changed), with their time offset and absolute file path (WebP). Open the paths with your image/file reading tool to see what was on screen; match the offsets with the [mm:ss] stamps of get_transcript.",
+            json!({"id": {"type": "string", "description": "recording id from list_recordings or a sooth://recording/<id> link"}, "limit": {"type": "integer", "description": "default 40, evenly spread over the recording"}}),
+            &["id"],
+        ),
+        tool(
             "list_bookmarks",
             "The user's bookmarked notes, folders and searches.",
             json!({}),
@@ -641,6 +647,7 @@ impl Brain {
             "toggle_task" => self.toggle_task(args),
             "list_recordings" => self.list_recordings(args),
             "get_transcript" => self.get_transcript(args),
+            "recording_screens" => self.recording_screens(args),
             "list_bookmarks" => self.list_bookmarks(),
             "unresolved_links" => self.unresolved_links(args),
             _ => Err(ToolError::Unknown),
@@ -1308,6 +1315,39 @@ impl Brain {
         )))
     }
 
+    fn recording_screens(&self, args: &Value) -> ToolResult {
+        let raw = text(args, "id")?;
+        let id = sooth_recordings::id_from_url(raw.trim()).unwrap_or_else(|| raw.trim().to_string());
+        let session = sooth_recordings::load(&id)
+            .filter(|s| s.belongs_to(&self.vault.root))
+            .ok_or_else(|| fail(format!("gravação não encontrada: {id}")))?;
+        let limit = opt_int(args, "limit", 40).clamp(1, 500) as usize;
+        let available: Vec<&sooth_recordings::Frame> = session
+            .frames
+            .iter()
+            .filter(|f| session.frame_path(f).exists())
+            .collect();
+        let step = available.len().div_ceil(limit).max(1);
+        let frames: Vec<Value> = available
+            .iter()
+            .step_by(step)
+            .map(|f| {
+                let seconds = f.at_ms / 1000;
+                json!({
+                    "at": format!("{:02}:{:02}", seconds / 60, seconds % 60),
+                    "at_ms": f.at_ms,
+                    "screen": f.screen,
+                    "path": session.frame_path(f).to_string_lossy(),
+                })
+            })
+            .collect();
+        Ok(json!({
+            "recording": self.session_json(&session),
+            "total": available.len(),
+            "frames": frames,
+        }))
+    }
+
     fn list_bookmarks(&self) -> ToolResult {
         let items: Vec<Value> = sooth_vault::config::load_bookmarks(&self.vault.root)
             .iter()
@@ -1510,6 +1550,53 @@ mod tests {
         let transcript = ok(&mut brain, "get_transcript", json!({"audio": "Recording 1.ogg"}));
         assert_eq!(transcript["transcript"], "[00:00] olá\n[00:03] tchau");
         assert!(err(&mut brain, "get_transcript", json!({"audio": "Recording 2.ogg"})).contains("ainda não"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recordings_outside_the_vault() {
+        let (root, mut brain) = vault(&[(
+            "Reuniões/Daily.md",
+            "# Daily\n[Gravação](sooth://recording/20261127-090000)\n> [!transcript]- T\n> [00:01] da nota\n",
+        )]);
+        let store = root.join("recordings-store");
+        unsafe { std::env::set_var("SOOTH_RECORDINGS_DIR", &store) };
+        let started = chrono::Local::now();
+        let mut session = sooth_recordings::Session::new("20261127-090000", "auto", started);
+        session.vault = Some(root.to_string_lossy().to_string());
+        session.duration_ms = 90_000;
+        session.frames = vec![sooth_recordings::Frame {
+            at_ms: 61_000,
+            file: "frames/a.webp".into(),
+            ..Default::default()
+        }];
+        sooth_recordings::save(&session).unwrap();
+        std::fs::create_dir_all(store.join("20261127-090000/frames")).unwrap();
+        std::fs::write(store.join("20261127-090000/frames/a.webp"), "RIFF").unwrap();
+        let list = ok(&mut brain, "list_recordings", json!({}));
+        assert_eq!(list["recordings"][0]["id"], "20261127-090000");
+        assert_eq!(list["recordings"][0]["notes"][0], "Reuniões/Daily.md");
+        assert_eq!(list["recordings"][0]["screenshots"], 1);
+        let from_note = ok(&mut brain, "get_transcript", json!({"audio": "20261127-090000"}));
+        assert_eq!(from_note["transcript"], "[00:01] da nota");
+        std::fs::write(store.join("20261127-090000/transcript.md"), "[00:01] do arquivo").unwrap();
+        let mut stored = sooth_recordings::load("20261127-090000").unwrap();
+        stored.transcript = Some("transcript.md".into());
+        sooth_recordings::save(&stored).unwrap();
+        let from_file = ok(
+            &mut brain,
+            "get_transcript",
+            json!({"audio": "sooth://recording/20261127-090000"}),
+        );
+        assert_eq!(from_file["transcript"], "[00:01] do arquivo");
+        let screens = ok(&mut brain, "recording_screens", json!({"id": "20261127-090000"}));
+        assert_eq!(screens["frames"][0]["at"], "01:01");
+        assert!(
+            screens["frames"][0]["path"]
+                .as_str()
+                .unwrap()
+                .ends_with("frames/a.webp")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

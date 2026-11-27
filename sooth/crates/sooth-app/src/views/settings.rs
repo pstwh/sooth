@@ -360,6 +360,28 @@ fn audio(app: &mut App, ui: &mut Ui) {
                 widgets::toggle(ui, &mut audio.auto_record);
             },
         );
+        widgets::separator(ui);
+        let platform = sooth_screen::platform();
+        let capture_hint = match platform {
+            sooth_screen::Platform::Portal => {
+                "Wayland: na primeira vez o sistema pergunta quais telas compartilhar e lembra a escolha"
+            }
+            sooth_screen::Platform::X11 => "X11: captura todos os monitores",
+            sooth_screen::Platform::Gdi => "Windows: captura todos os monitores",
+            sooth_screen::Platform::Unsupported => "Captura de tela indisponível nesta sessão",
+        };
+        row(
+            ui,
+            "Capturar a tela nas reuniões",
+            "Durante gravações automáticas, salva a tela quando ela muda (fora do cofre)",
+            |ui| {
+                widgets::toggle(ui, &mut audio.screen_auto);
+            },
+        );
+        widgets::separator(ui);
+        row(ui, "Capturar a tela nas gravações manuais", capture_hint, |ui| {
+            widgets::toggle(ui, &mut audio.screen_manual);
+        });
         if let Some(err) = app.recording.auto_detect_error.lock().ok().and_then(|e| e.clone()) {
             ui.label(
                 RichText::new(format!("Detecção indisponível: {err}"))
@@ -397,10 +419,11 @@ fn audio(app: &mut App, ui: &mut Ui) {
             },
         );
         widgets::separator(ui);
+        let recordings_root = sooth_recordings::root().display().to_string();
         row(
             ui,
             "Pasta das gravações",
-            "Áudio e telas ficam fora do cofre, só neste computador",
+            &format!("Áudio e telas ficam fora do cofre, só neste computador: {recordings_root}"),
             |ui| {
                 if widgets::Button::new("Abrir")
                     .icon(icons::FOLDER_OPEN)
@@ -412,11 +435,6 @@ fn audio(app: &mut App, ui: &mut Ui) {
                     let _ = std::fs::create_dir_all(&root);
                     crate::media::open_external(&root);
                 }
-                ui.label(
-                    RichText::new(sooth_recordings::root().display().to_string())
-                        .font(theme::mono(11.5))
-                        .color(palette.text_tertiary),
-                );
             },
         );
         widgets::separator(ui);

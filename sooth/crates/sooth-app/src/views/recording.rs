@@ -369,7 +369,13 @@ fn frames(app: &mut App, ui: &mut Ui, session: &Session, position_ms: u64, actio
     let frame = &session.frames[current];
     let path = session.frame_path(frame);
     let key = format!("{}#{}", url_of(&session.id), frame.file);
-    let width = ui.available_width();
+    let max_height = (ui.ctx().content_rect().height() * 0.55).max(240.0);
+    let aspect = if frame.width > 0 {
+        frame.height as f32 / frame.width as f32
+    } else {
+        0.6
+    };
+    let width = ui.available_width().min(max_height / aspect.max(0.1));
     if path.exists() {
         let response = app.media.image_widget(ui, &key, &path, Some(width), None);
         if response.double_clicked() {
@@ -387,7 +393,7 @@ fn frames(app: &mut App, ui: &mut Ui, session: &Session, position_ms: u64, actio
         .collect();
     ScrollArea::horizontal()
         .id_salt(("recording-thumbs", &session.id))
-        .max_height(96.0)
+        .max_height(112.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (index, thumb) in thumbs {

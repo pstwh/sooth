@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use sooth_audio::{MicProbe, MixMode, Recorder, RecorderError, RecorderState};
+use sooth_screen::{Event as ScreenEvent, Options as ScreenOptions, Platform, ScreenRecorder};
 
 use super::{AppEvent, Events};
 use crate::settings::AudioSettings;
@@ -12,6 +13,8 @@ use crate::settings::AudioSettings;
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const FREE_GRACE: Duration = Duration::from_secs(8);
 const AUDIO_FILE: &str = "audio.ogg";
+const FRAMES_DIR: &str = "frames";
+const PORTAL_TOKEN: &str = ".portal-token";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Origin {
@@ -40,6 +43,9 @@ struct Current {
     destination: Destination,
     started_at: DateTime<Local>,
     markers: Vec<(Duration, String)>,
+    id: String,
+    screen: Option<ScreenRecorder>,
+    frames: Arc<Mutex<Vec<sooth_recordings::Frame>>>,
 }
 
 #[derive(Default)]
@@ -56,6 +62,7 @@ pub struct Snapshot {
     pub sys_level: f32,
     pub has_system_audio: bool,
     pub target_note: Option<String>,
+    pub screen: Option<sooth_screen::Status>,
 }
 
 pub struct RecordingService {
@@ -113,6 +120,10 @@ impl RecordingService {
             sys_level: levels.sys(),
             has_system_audio: self.recorder.has_system_audio(),
             target_note: current.as_ref().and_then(|c| c.destination.active_note.clone()),
+            screen: current
+                .as_ref()
+                .and_then(|c| c.screen.as_ref())
+                .map(ScreenRecorder::status),
         }
     }
 
@@ -137,16 +148,78 @@ impl RecordingService {
         let started_at = Local::now();
         let dir = self.temp_root.join(started_at.format("%Y%m%d-%H%M%S").to_string());
         let temp_path = self.recorder.start(&dir, mode).map_err(|e| e.to_string())?;
+        let id = sooth_recordings::new_id(started_at);
+        let _ = std::fs::create_dir_all(sooth_recordings::dir(&id));
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let capture = {
+            let settings = lock(&self.settings);
+            match origin {
+                Origin::Auto => settings.screen_auto,
+                Origin::Manual => settings.screen_manual,
+            }
+        };
+        let screen = capture
+            .then(|| self.start_screen(sooth_recordings::dir(&id).join(FRAMES_DIR), frames.clone()))
+            .flatten();
         *current = Some(Current {
             origin,
             temp_path,
             destination,
             started_at,
             markers: Vec::new(),
+            id,
+            screen,
+            frames,
         });
         drop(current);
         self.events.send(AppEvent::RecordingChanged);
         Ok(())
+    }
+
+    fn start_screen(&self, dir: PathBuf, frames: Arc<Mutex<Vec<sooth_recordings::Frame>>>) -> Option<ScreenRecorder> {
+        if sooth_screen::platform() == Platform::Unsupported {
+            return None;
+        }
+        let token_path = sooth_recordings::root().join(PORTAL_TOKEN);
+        let mut options = ScreenOptions::new(dir);
+        options.restore_token = std::fs::read_to_string(&token_path)
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        let recorder = self.recorder.clone();
+        let clock = move || (recorder.state() == RecorderState::Recording).then(|| recorder.elapsed());
+        let events = self.events.clone();
+        let on_event = move |event: ScreenEvent| match event {
+            ScreenEvent::Saved(frame) => {
+                let file = frame
+                    .path
+                    .file_name()
+                    .map(|name| format!("{FRAMES_DIR}/{}", name.to_string_lossy()))
+                    .unwrap_or_default();
+                lock(&frames).push(sooth_recordings::Frame {
+                    at_ms: frame.at_ms.max(0) as u64,
+                    file,
+                    screen: frame.screen,
+                    width: frame.width,
+                    height: frame.height,
+                });
+                events.send(AppEvent::RecordingChanged);
+            }
+            ScreenEvent::RestoreToken(token) => {
+                if let Some(parent) = token_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(&token_path, token);
+            }
+            ScreenEvent::LowDisk => events.send(AppEvent::RecordingError(
+                "Pouco espaço em disco: a captura de tela foi pausada.".into(),
+            )),
+            ScreenEvent::Failed(message) => {
+                events.send(AppEvent::RecordingError(format!("Captura de tela: {message}")))
+            }
+            ScreenEvent::Started { .. } => events.send(AppEvent::RecordingChanged),
+        };
+        Some(ScreenRecorder::start(options, clock, on_event))
     }
 
     pub fn stop(&self) -> Result<(), String> {
@@ -166,6 +239,9 @@ impl RecordingService {
             auto.cooldown = true;
             auto.free_since = None;
         }
+        if let Some(screen) = &current.screen {
+            screen.stop();
+        }
         let result = self.recorder.stop();
         self.events.send(AppEvent::RecordingChanged);
         let (path, duration) = match &result {
@@ -176,6 +252,7 @@ impl RecordingService {
         let too_short = current.origin == Origin::Auto && duration.as_secs() < min_seconds;
         if discard || too_short || result.is_err() {
             remove_temp(&path);
+            let _ = sooth_recordings::delete(&current.id);
             if too_short && !discard {
                 self.events.send(AppEvent::RecordingDiscarded {
                     seconds: duration.as_secs() as i64,
@@ -186,7 +263,7 @@ impl RecordingService {
         let Some(root) = current.destination.vault_root.clone() else {
             return Err("Cofre indisponível".into());
         };
-        let id = sooth_recordings::new_id(current.started_at);
+        let id = current.id.clone();
         let mut session = sooth_recordings::Session::new(
             &id,
             if current.origin == Origin::Auto {
@@ -199,6 +276,8 @@ impl RecordingService {
         session.duration_ms = duration.as_millis() as u64;
         session.audio = vec![AUDIO_FILE.to_string()];
         session.vault = Some(root.to_string_lossy().to_string());
+        session.frames = lock(&current.frames).clone();
+        session.frames.sort_by_key(|f| (f.at_ms, f.screen));
         session.markers = current
             .markers
             .iter()
