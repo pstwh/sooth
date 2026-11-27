@@ -31,6 +31,7 @@ pub struct LoadedPlugin {
     pub handlers: Vec<FileHandler>,
     pub commands: Vec<Command>,
     pub panels: Vec<Panel>,
+    pub pages: Vec<Panel>,
     pub languages: Vec<String>,
     pub has_settings: bool,
     pub enabled: bool,
@@ -311,6 +312,7 @@ impl PluginManager {
                             handlers: plugin.file_handlers(),
                             commands: plugin.commands(),
                             panels: plugin.panels(),
+                            pages: plugin.pages(),
                             languages: plugin.code_block_languages(),
                             has_settings: plugin.has_settings(),
                             manifest,
@@ -362,6 +364,7 @@ impl PluginManager {
                     entry.handlers = plugin.file_handlers();
                     entry.commands = plugin.commands();
                     entry.panels = plugin.panels();
+                    entry.pages = plugin.pages();
                     entry.languages = plugin.code_block_languages();
                     entry.has_settings = plugin.has_settings();
                 }
@@ -543,6 +546,15 @@ impl PluginManager {
             .enumerate()
             .filter(|(_, p)| p.enabled && p.loaded_for.is_some())
             .flat_map(|(index, p)| p.commands.iter().cloned().map(move |c| (index, c)))
+            .collect()
+    }
+
+    pub fn all_pages(&self) -> Vec<(usize, Panel)> {
+        self.plugins
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.enabled && p.loaded_for.is_some())
+            .flat_map(|(index, p)| p.pages.iter().cloned().map(move |c| (index, c)))
             .collect()
     }
 

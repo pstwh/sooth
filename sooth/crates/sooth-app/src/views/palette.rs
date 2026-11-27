@@ -28,6 +28,7 @@ pub struct PaletteState {
 enum Entry {
     Builtin(&'static str),
     Plugin(usize, String),
+    Page(usize, sooth_api::Panel),
     File(String),
     Alias(String),
     Create(String),
@@ -85,6 +86,22 @@ fn items(app: &App, state: &PaletteState) -> Vec<Item> {
                         icon: builtin.icon.to_string(),
                         label: builtin.name.to_string(),
                         detail: commands::shortcut_label(builtin.keys),
+                        score,
+                    });
+                }
+            }
+            for (plugin, page) in app.plugins.all_pages() {
+                let label = format!("Abrir {}", page.title);
+                if let Some(score) = fuzzy_score(&label, query) {
+                    out.push(Item {
+                        icon: if page.icon.is_empty() {
+                            icons::PUZZLE_PIECE.to_string()
+                        } else {
+                            page.icon.clone()
+                        },
+                        entry: Entry::Page(plugin, page),
+                        label,
+                        detail: String::new(),
                         score,
                     });
                 }
@@ -401,6 +418,7 @@ fn apply(app: &mut App, ctx: &egui::Context, entry: Entry, new_tab: bool, mode: 
     match entry {
         Entry::Builtin(id) => commands::run(app, ctx, id),
         Entry::Plugin(plugin, id) => commands::run_plugin(app, plugin, &id),
+        Entry::Page(plugin, page) => app.open_plugin_page(plugin, &page),
         Entry::File(path) | Entry::Alias(path) => app.open_path(&path, new_tab),
         Entry::Create(name) => {
             let name = name.trim().trim_end_matches(".md").to_string();

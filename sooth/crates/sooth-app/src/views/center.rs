@@ -335,6 +335,11 @@ fn content_area(app: &mut App, ui: &mut Ui) {
             crate::views::recording::show(app, ui, index);
             return;
         }
+        TabKind::PluginPage { plugin, id, .. } => {
+            let (plugin, id) = (*plugin, id.clone());
+            app.with_plugin_context(|plugins, cx| plugins.with(plugin, cx, |p, host| p.page_ui(&id, ui, host)));
+            return;
+        }
         TabKind::Settings => {
             crate::views::settings::show(app, ui);
             return;

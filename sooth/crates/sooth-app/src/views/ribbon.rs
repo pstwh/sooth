@@ -75,6 +75,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 .is_some_and(|(p, v)| p == v.daily_note_path(today));
             let mut run: Option<&str> = None;
             let mut plugin_run = None;
+            let mut page_run: Option<(usize, sooth_api::Panel)> = None;
             if ribbon_button(
                 ui,
                 icons::SIDEBAR_SIMPLE,
@@ -133,6 +134,20 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ) {
                 run = Some("recordings");
             }
+            let pages = app.plugins.all_pages();
+            for (plugin, page) in &pages {
+                let open = app.tabs.get(app.active).is_some_and(
+                    |t| matches!(&t.kind, TabKind::PluginPage { plugin: p, id, .. } if p == plugin && id == &page.id),
+                );
+                let icon = if page.icon.is_empty() {
+                    icons::PUZZLE_PIECE
+                } else {
+                    page.icon.as_str()
+                };
+                if ribbon_button(ui, icon, &page.title, open && app.home.is_none(), None, None) {
+                    page_run = Some((*plugin, page.clone()));
+                }
+            }
             let ribbon: Vec<(usize, sooth_api::Command)> = app
                 .plugins
                 .all_commands()
@@ -182,6 +197,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     app.update_destination();
                 }
                 commands::run(app, &ctx, id);
+            }
+            if let Some((plugin, page)) = page_run {
+                app.open_plugin_page(plugin, &page);
             }
             if let Some((plugin, id)) = plugin_run {
                 commands::run_plugin(app, plugin, &id);

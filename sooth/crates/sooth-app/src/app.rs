@@ -583,6 +583,32 @@ impl App {
         self.sync_ui.conflicts.contains(&repo).then_some(repo)
     }
 
+    pub fn open_plugin_page(&mut self, plugin: usize, page: &sooth_api::Panel) {
+        self.home = None;
+        if let Some(index) = self.tabs.iter().position(
+            |t| matches!(&t.kind, TabKind::PluginPage { plugin: p, id, .. } if *p == plugin && id == &page.id),
+        ) {
+            self.active = index;
+            return;
+        }
+        let insert_at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        let icon = if page.icon.is_empty() {
+            icons::PUZZLE_PIECE.to_string()
+        } else {
+            page.icon.clone()
+        };
+        self.tabs.insert(
+            insert_at,
+            Tab::new(TabKind::PluginPage {
+                plugin,
+                id: page.id.clone(),
+                title: page.title.clone(),
+                icon,
+            }),
+        );
+        self.active = insert_at;
+    }
+
     pub fn open_special(&mut self, kind: TabKind) {
         self.home = None;
         let matches = |t: &Tab| {
@@ -2087,6 +2113,7 @@ impl eframe::App for App {
                                     | TabKind::Graph(_)
                                     | TabKind::Recordings
                                     | TabKind::Recording(_)
+                                    | TabKind::PluginPage { .. }
                                     | TabKind::History { .. }
                             )
                         );

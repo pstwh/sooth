@@ -17,6 +17,12 @@ pub enum TabKind {
     Graph(Box<GraphState>),
     Recordings,
     Recording(Box<crate::views::recording::RecordingTab>),
+    PluginPage {
+        plugin: usize,
+        id: String,
+        title: String,
+        icon: String,
+    },
     Settings,
     History {
         path: String,
@@ -62,6 +68,7 @@ impl Tab {
             TabKind::Graph(_) => "Grafo".into(),
             TabKind::Recordings => "Gravações".into(),
             TabKind::Recording(tab) => tab.label(),
+            TabKind::PluginPage { title, .. } => title.clone(),
             TabKind::Settings => "Ajustes".into(),
             TabKind::History { path, .. } => format!("Histórico · {}", sooth_vault::stem_of(path)),
             TabKind::Conflicts(_) => "Conflitos".into(),
@@ -82,6 +89,7 @@ impl Tab {
             TabKind::Graph(_) => icons::GRAPH,
             TabKind::Recordings => icons::WAVEFORM,
             TabKind::Recording(_) => icons::MICROPHONE,
+            TabKind::PluginPage { icon, .. } => icon,
             TabKind::Settings => icons::GEAR_SIX,
             TabKind::History { .. } => icons::GIT_COMMIT,
             TabKind::Conflicts(_) => icons::WARNING,

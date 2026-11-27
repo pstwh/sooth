@@ -247,6 +247,10 @@ pub trait Plugin {
         Vec::new()
     }
     fn panel_ui(&mut self, _id: &str, _ui: &mut egui::Ui, _host: &mut dyn Host) {}
+    fn pages(&self) -> Vec<Panel> {
+        Vec::new()
+    }
+    fn page_ui(&mut self, _id: &str, _ui: &mut egui::Ui, _host: &mut dyn Host) {}
     fn tick(&mut self, _ctx: &egui::Context, _host: &mut dyn Host) {}
     fn file_event(&mut self, _event: &FileEvent, _host: &mut dyn Host) {}
     fn merge(
