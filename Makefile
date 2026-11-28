@@ -4,7 +4,7 @@ APPS := $(PREFIX)/share/applications
 ICONS := $(PREFIX)/share/icons/hicolor/256x256/apps
 PLUGINS := $(PREFIX)/share/sooth/plugins
 VAULT ?=
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 RELEASE ?= target/release
 DIST := dist/sooth-$(VERSION)-linux-x86_64
 

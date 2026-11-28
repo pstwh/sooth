@@ -169,7 +169,7 @@ Ferramentas de desenho: `read_drawing` devolve os elementos de um desenho Excali
 
 ## Instalar a partir do release
 
-Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pstwh/sooth/releases), extraia e rode `./install.sh` (instala em `~/.local`; `./install.sh --uninstall` remove). Também dá para rodar direto da pasta com `./bin/sooth`. Os binários são compilados no Debian 11 e funcionam em distros com glibc 2.31 ou mais nova (Ubuntu 20.04+, Debian 11+, Fedora 32+). Precisa do PulseAudio ou do PipeWire com `pipewire-pulse` para gravar.
+Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pstwh/sooth/releases), extraia e rode `./install.sh` (instala em `~/.local`; `./install.sh --uninstall` remove). Também dá para rodar direto da pasta com `./bin/sooth`. Os binários são compilados no Debian 11 (com o PipeWire do bullseye-backports) e funcionam em distros com glibc 2.31 ou mais nova e a biblioteca do PipeWire (`libpipewire-0.3`): Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch/Manjaro. Precisa do PulseAudio ou do PipeWire com `pipewire-pulse` para gravar e do `xdg-desktop-portal` para capturar a tela no Wayland.
 
 ## Build
 
