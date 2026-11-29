@@ -101,8 +101,8 @@ fn main() {
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).to_string())
         .unwrap_or_default();
-    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
-    let lock = find_lock(&out_dir);
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let lock = find_lock(&manifest_dir);
     if let Some(lock) = &lock {
         println!("cargo:rerun-if-changed={}", lock.display());
     }
