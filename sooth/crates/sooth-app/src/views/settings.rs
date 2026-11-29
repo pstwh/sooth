@@ -421,6 +421,22 @@ fn general(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
                 }
             },
         );
+        if crate::services::autostart::supported() {
+            widgets::separator(ui);
+            let mut autostart = crate::services::autostart::enabled();
+            row(
+                ui,
+                "Abrir ao iniciar o computador",
+                "Para a gravação automática de reuniões já estar ligada depois do login",
+                |ui| {
+                    if widgets::toggle(ui, &mut autostart).changed()
+                        && let Err(err) = crate::services::autostart::set(autostart)
+                    {
+                        app.error(format!("Não foi possível mudar a inicialização: {err}"));
+                    }
+                },
+            );
+        }
     });
     widgets::section_title(ui, "Cofre");
     group(ui, |ui| {

@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod briefing;
 pub mod connections;
 pub mod kanban_board;
