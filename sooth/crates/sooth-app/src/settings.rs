@@ -117,6 +117,8 @@ pub fn cache_dir() -> PathBuf {
     data_dir().join("cache")
 }
 
+pub const DEFAULT_MEETINGS_FOLDER: &str = "Reuniões";
+
 pub fn default_plugin_dir() -> PathBuf {
     sooth_tools::host::default_plugin_dir()
 }
@@ -146,7 +148,7 @@ impl Default for AudioSettings {
             screen_manual: false,
             min_seconds: 20,
             mix_mode: "stereo_split".into(),
-            meetings_folder: "Reuniões".into(),
+            meetings_folder: DEFAULT_MEETINGS_FOLDER.into(),
             auto_transcribe: false,
             stt_mode: "remote".into(),
             stt_url: "http://127.0.0.1:8765".into(),

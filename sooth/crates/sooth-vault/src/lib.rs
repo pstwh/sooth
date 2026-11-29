@@ -1461,6 +1461,21 @@ mod tests {
     }
 
     #[test]
+    fn default_folders_follow_the_synced_subfolder() {
+        let (root, _vault) = temp_vault(&[
+            (".obsidian/plugins/obsidian-git/data.json", r#"{"basePath": "notas"}"#),
+            ("notas/A.md", "x"),
+        ]);
+        assert_eq!(config::sync_base(&root), "notas");
+        assert_eq!(config::under_sync_base(&root, "Reuniões"), "notas/Reuniões");
+        assert_eq!(config::under_sync_base(&root, "notas/Reuniões"), "notas/Reuniões");
+        let vault = Vault::open(root.clone());
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        assert_eq!(vault.daily_note_path(day), "notas/Diário/2026/11/28/2026-11-28.md");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rescan_rereads_only_what_changed() {
         let (root, mut vault) = temp_vault(&[
             ("A.md", "link [[B]]"),

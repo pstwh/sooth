@@ -234,6 +234,28 @@ pub fn list_for(vault_root: &Path) -> Vec<Session> {
     list().into_iter().filter(|s| s.belongs_to(vault_root)).collect()
 }
 
+pub fn retarget_notes(vault_root: &Path, from: &str, to: &str) -> usize {
+    let prefix = format!("{from}/");
+    let mut changed = 0;
+    for mut session in list_for(vault_root) {
+        let Some(note) = session.note.clone() else {
+            continue;
+        };
+        let moved = if note == from {
+            to.to_string()
+        } else if let Some(rest) = note.strip_prefix(&prefix) {
+            format!("{to}/{rest}")
+        } else {
+            continue;
+        };
+        session.note = Some(moved);
+        if save(&session).is_ok() {
+            changed += 1;
+        }
+    }
+    changed
+}
+
 pub fn find_source(source: &str) -> Option<Session> {
     list().into_iter().find(|s| s.source.as_deref() == Some(source))
 }
@@ -436,6 +458,31 @@ mod tests {
             assert_eq!(id_from_url("sooth://recording/20261127-100012"), Some(id.clone()));
             delete(&id).unwrap();
             assert!(load(&id).is_none());
+        });
+    }
+
+    #[test]
+    fn follows_notes_that_were_moved() {
+        with_root("retarget", || {
+            let vault = Path::new("/tmp/cofre-retarget");
+            let started = Local.with_ymd_and_hms(2026, 11, 27, 9, 0, 0).unwrap();
+            for (id, note) in [
+                ("20261127-090000", "Reuniões/2026-11-27 09.00 Reunião.md"),
+                ("20261127-100000", "Outra.md"),
+            ] {
+                let mut session = Session::new(id, "auto", started);
+                session.vault = Some(vault.to_string_lossy().to_string());
+                session.note = Some(note.into());
+                save(&session).unwrap();
+            }
+            assert_eq!(retarget_notes(vault, "Reuniões", "notas/Reuniões"), 1);
+            assert_eq!(
+                load("20261127-090000").unwrap().note.as_deref(),
+                Some("notas/Reuniões/2026-11-27 09.00 Reunião.md")
+            );
+            assert_eq!(retarget_notes(vault, "Outra.md", "Pasta/Outra.md"), 1);
+            assert_eq!(load("20261127-100000").unwrap().note.as_deref(), Some("Pasta/Outra.md"));
+            assert_eq!(retarget_notes(Path::new("/tmp/outro"), "Pasta/Outra.md", "x.md"), 0);
         });
     }
 

@@ -325,6 +325,7 @@ impl App {
         self.bookmarks = sooth_vault::config::load_bookmarks(&root);
         self.watcher = VaultWatcher::start(&root, self.events.clone());
         self.vault = Some(vault);
+        self.repair_recording_notes();
         let state = WorkspaceState::load(&root);
         self.explorer.expanded = state.expanded.iter().cloned().collect();
         self.recent = state.recent.clone();
@@ -826,11 +827,51 @@ impl App {
         }
     }
 
+    pub fn meetings_folder(&self) -> String {
+        match &self.vault {
+            Some(vault) if self.settings.audio.meetings_folder == crate::settings::DEFAULT_MEETINGS_FOLDER => {
+                sooth_vault::config::under_sync_base(&vault.root, &self.settings.audio.meetings_folder)
+            }
+            _ => sooth_vault::normalize(&self.settings.audio.meetings_folder),
+        }
+    }
+
+    pub fn repair_recording_notes(&mut self) {
+        let Some(vault) = &self.vault else {
+            return;
+        };
+        let root = vault.root.clone();
+        let mut repaired = 0;
+        for mut session in sooth_recordings::list_for(&root) {
+            let Some(note) = session.note.clone() else {
+                continue;
+            };
+            if vault.files.contains_key(&note) {
+                continue;
+            }
+            let stem = sooth_vault::stem_of(&note);
+            let Some(found) = vault
+                .resolve(stem, "")
+                .filter(|found| found.ends_with(".md") && sooth_vault::stem_of(found) == stem)
+            else {
+                continue;
+            };
+            session.note = Some(found);
+            if sooth_recordings::save(&session).is_ok() {
+                repaired += 1;
+            }
+        }
+        if repaired > 0 {
+            self.recordings_list.invalidate();
+            self.media.forget_sessions();
+        }
+    }
+
     pub fn ask_organize_dated_notes(&mut self) {
         let Some(vault) = &self.vault else {
             return;
         };
-        let plan = vault.organize_plan(&self.settings.audio.meetings_folder);
+        let plan = vault.organize_plan(&self.meetings_folder());
         if plan.is_empty() {
             self.notify("As notas do dia e as reuniões já estão nas pastas por data");
             return;
@@ -949,6 +990,10 @@ impl App {
         match vault.rename(from, to) {
             Ok(modified) => {
                 let to = sooth_vault::normalize(to);
+                if sooth_recordings::retarget_notes(&vault.root, from, &to) > 0 {
+                    self.recordings_list.invalidate();
+                    self.media.forget_sessions();
+                }
                 let prefix = format!("{from}/");
                 for tab in &mut self.tabs {
                     let Some(path) = tab.path().map(str::to_string) else {
@@ -1458,6 +1503,7 @@ impl App {
     }
 
     fn handle_recording_saved(&mut self, saved: SavedRecording) {
+        let meetings_folder = self.meetings_folder();
         let Some(vault) = &mut self.vault else {
             return;
         };
@@ -1490,8 +1536,7 @@ impl App {
                 note
             }
             None => {
-                let folder =
-                    sooth_vault::dated_folder(&self.settings.audio.meetings_folder, saved.started_at.date_naive());
+                let folder = sooth_vault::dated_folder(&meetings_folder, saved.started_at.date_naive());
                 let kind = if saved.origin == Origin::Auto {
                     "Reunião"
                 } else {

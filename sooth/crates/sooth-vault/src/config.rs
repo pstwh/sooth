@@ -215,6 +215,26 @@ fn daily_configured(map: &serde_json::Map<String, Value>) -> bool {
         || string(map, "format").is_some_and(|f| !f.trim().is_empty())
 }
 
+pub fn sync_base(root: &Path) -> String {
+    let sooth = read_json(&root.join(".sooth").join("sync.json"));
+    let obsidian = read_json(&config_path(root, "plugins/obsidian-git/data.json"));
+    sooth
+        .or(obsidian)
+        .and_then(|map| string(&map, "basePath"))
+        .map(|base| crate::normalize(&base))
+        .unwrap_or_default()
+}
+
+pub fn under_sync_base(root: &Path, folder: &str) -> String {
+    let base = sync_base(root);
+    let folder = crate::normalize(folder);
+    if base.is_empty() || folder == base || folder.starts_with(&format!("{base}/")) {
+        folder
+    } else {
+        crate::normalize(&format!("{base}/{folder}"))
+    }
+}
+
 pub fn load_daily(root: &Path) -> DailyNotesConfig {
     let map = read_json(&config_path(root, "daily-notes.json")).unwrap_or_default();
     let configured = daily_configured(&map);
@@ -222,7 +242,7 @@ pub fn load_daily(root: &Path) -> DailyNotesConfig {
         folder: if configured {
             string(&map, "folder").unwrap_or_default()
         } else {
-            DEFAULT_DAILY_FOLDER.into()
+            under_sync_base(root, DEFAULT_DAILY_FOLDER)
         },
         format: string(&map, "format")
             .filter(|f| !f.trim().is_empty())
