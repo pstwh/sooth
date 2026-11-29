@@ -20,6 +20,18 @@ pub struct Overrides {
     pub template_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_canvas: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolbar_pinned: Option<bool>,
+}
+
+pub fn toolbar_pinned(host: &dyn Host) -> bool {
+    Settings::load(host).overrides.toolbar_pinned.unwrap_or(false)
+}
+
+pub fn set_toolbar_pinned(host: &mut dyn Host, pinned: bool) {
+    let mut settings = Settings::load(host);
+    settings.overrides.toolbar_pinned = pinned.then_some(true);
+    settings.save(host);
 }
 
 #[derive(Clone, Debug, PartialEq)]

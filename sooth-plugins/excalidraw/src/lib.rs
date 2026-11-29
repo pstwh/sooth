@@ -520,6 +520,7 @@ impl Plugin for ExcalidrawPlugin {
                 use_excalidraw_extension: pick_bool(draft.use_excalidraw_extension, base.use_excalidraw_extension),
                 template_path: pick_text(&draft.template_path, &base.template_path),
                 dark_canvas: pick_bool(draft.dark_canvas, base.dark_canvas),
+                toolbar_pinned: config::Settings::load(host).overrides.toolbar_pinned,
             };
             let settings = self.settings(host);
             settings.overrides = overrides;
@@ -543,14 +544,22 @@ impl Plugin for ExcalidrawPlugin {
                 .font(theme::mono(12.0))
                 .color(palette.text_secondary),
         );
-        if settings.overrides != config::Overrides::default() {
+        let customized = config::Overrides {
+            toolbar_pinned: None,
+            ..settings.overrides.clone()
+        } != config::Overrides::default();
+        if customized {
             ui.add_space(6.0);
             if widgets::Button::new("Voltar aos valores do Obsidian")
                 .show(ui)
                 .clicked()
             {
+                let toolbar_pinned = config::Settings::load(host).overrides.toolbar_pinned;
                 let settings = self.settings(host);
-                settings.overrides = config::Overrides::default();
+                settings.overrides = config::Overrides {
+                    toolbar_pinned,
+                    ..Default::default()
+                };
                 let snapshot = settings.clone();
                 snapshot.save(host);
                 self.draft = None;

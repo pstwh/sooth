@@ -223,6 +223,53 @@ pub struct Editor {
     proposal_hidden: bool,
     guides: Vec<crate::snap::Guide>,
     image_drop: Option<Pos2>,
+    toolbar_pinned: bool,
+}
+
+fn layer_key(element: &Element) -> String {
+    match (element.group_ids.last(), element.container()) {
+        (Some(group), _) => format!("group:{group}"),
+        (None, Some(container)) => format!("element:{container}"),
+        (None, None) => format!("element:{}", element.id),
+    }
+}
+
+fn layer_units(elements: Vec<Element>) -> Vec<Vec<Element>> {
+    let keys: Vec<String> = elements.iter().map(layer_key).collect();
+    let mut order: Vec<String> = Vec::new();
+    let mut units: std::collections::HashMap<String, Vec<Element>> = std::collections::HashMap::new();
+    for (element, key) in elements.into_iter().zip(keys) {
+        if !units.contains_key(&key) {
+            order.push(key.clone());
+        }
+        units.entry(key).or_default().push(element);
+    }
+    order.into_iter().filter_map(|key| units.remove(&key)).collect()
+}
+
+fn step_order(picked: &[bool], to_front: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..picked.len()).collect();
+    if to_front {
+        for i in (0..order.len().saturating_sub(1)).rev() {
+            if picked[order[i]] && !picked[order[i + 1]] {
+                order.swap(i, i + 1);
+            }
+        }
+    } else {
+        for i in 1..order.len() {
+            if picked[order[i]] && !picked[order[i - 1]] {
+                order.swap(i, i - 1);
+            }
+        }
+    }
+    order
+}
+
+enum MenuAction {
+    Order(bool, bool),
+    Duplicate,
+    Lock(bool),
+    Delete,
 }
 
 pub fn spawn_load(absolute: PathBuf, format: Format) -> Receiver<Result<Document, String>> {
@@ -684,7 +731,9 @@ impl Editor {
     pub fn open(path: &Path, config: Config, host: &mut dyn Host) -> Self {
         let format = Format::for_path(path);
         let absolute = host.vault_root().join(path);
+        let toolbar_pinned = crate::config::toolbar_pinned(host);
         Self {
+            toolbar_pinned,
             path: path.to_path_buf(),
             config,
             load: LoadState::Loading(spawn_load(absolute, format)),
@@ -1115,23 +1164,29 @@ impl Editor {
             .map(|e| e.id)
             .collect();
         if single_step {
-            let elements = &mut self.document.scene.elements;
-            let len = elements.len();
-            if to_front {
-                for i in (0..len.saturating_sub(1)).rev() {
-                    if selected.contains(&elements[i].id) && !selected.contains(&elements[i + 1].id) {
-                        elements.swap(i, i + 1);
-                        elements[i + 1].index = None;
-                    }
-                }
-            } else {
-                for i in 1..len {
-                    if selected.contains(&elements[i].id) && !selected.contains(&elements[i - 1].id) {
-                        elements.swap(i, i - 1);
-                        elements[i - 1].index = None;
-                    }
-                }
+            let elements = std::mem::take(&mut self.document.scene.elements);
+            let mut units = layer_units(elements);
+            let picked: Vec<bool> = units
+                .iter()
+                .map(|unit| unit.iter().any(|e| selected.contains(&e.id)))
+                .collect();
+            let order = step_order(&picked, to_front);
+            let mut moved = vec![false; units.len()];
+            for (position, original) in order.iter().enumerate() {
+                moved[*original] = position != *original;
             }
+            let mut slots: Vec<Option<Vec<Element>>> = units.drain(..).map(Some).collect();
+            let mut result = Vec::new();
+            for original in order {
+                let mut unit = slots[original].take().unwrap_or_default();
+                if moved[original] {
+                    for element in unit.iter_mut() {
+                        element.index = None;
+                    }
+                }
+                result.extend(unit);
+            }
+            self.document.scene.elements = result;
         } else {
             let elements = std::mem::take(&mut self.document.scene.elements);
             let (mut moving, rest): (Vec<Element>, Vec<Element>) =
@@ -2021,11 +2076,17 @@ impl Editor {
         if consume(command, Key::D) {
             self.duplicate();
         }
-        if consume(shift_command, Key::CloseBracket) {
+        if consume(shift_command, Key::CloseBracket) || consume(shift_command, Key::CloseCurlyBracket) {
             self.reorder(true, false);
         }
-        if consume(shift_command, Key::OpenBracket) {
+        if consume(shift_command, Key::OpenBracket) || consume(shift_command, Key::OpenCurlyBracket) {
             self.reorder(false, false);
+        }
+        if consume(command, Key::CloseBracket) {
+            self.reorder(true, true);
+        }
+        if consume(command, Key::OpenBracket) {
+            self.reorder(false, true);
         }
         if consume(Modifiers::SHIFT, Key::Num1) {
             self.fit();
@@ -2251,6 +2312,14 @@ impl Editor {
         }
         if response.secondary_clicked() {
             self.tool = Tool::Selection;
+            if let Some(pos) = response.interact_pointer_pos() {
+                let (x, y) = self.camera.to_scene(pos);
+                if let Some(id) = self.element_at(x, y)
+                    && !self.selection.contains(&id)
+                {
+                    self.selection = vec![id];
+                }
+            }
         }
         let cursor = match (&self.drag, self.tool) {
             (Drag::Pan, _) => Some(CursorIcon::Grabbing),
@@ -2950,15 +3019,90 @@ impl Editor {
         }
     }
 
+    fn context_menu(&mut self, response: &Response) {
+        let mut action = None;
+        let selected: Vec<&Element> = self.selected_elements();
+        let has_selection = !selected.is_empty();
+        let locked = has_selection && selected.iter().all(|e| e.locked);
+        egui::Popup::context_menu(response).show(|ui| {
+            ui.set_max_width(260.0);
+            if !has_selection {
+                ui.label(
+                    egui::RichText::new("Clique com o botão direito em um elemento")
+                        .font(theme::regular(12.0))
+                        .color(theme::Palette::of(ui.ctx()).text_secondary),
+                );
+                return;
+            }
+            let items = [
+                (
+                    icons::ARROW_LINE_UP,
+                    "Trazer para frente · Ctrl+Shift+]",
+                    MenuAction::Order(true, false),
+                ),
+                (icons::ARROW_UP, "Avançar · Ctrl+]", MenuAction::Order(true, true)),
+                (icons::ARROW_DOWN, "Recuar · Ctrl+[", MenuAction::Order(false, true)),
+                (
+                    icons::ARROW_LINE_DOWN,
+                    "Enviar para trás · Ctrl+Shift+[",
+                    MenuAction::Order(false, false),
+                ),
+            ];
+            for (icon, label, item) in items {
+                if widgets::menu_item(ui, icon, label, false) {
+                    action = Some(item);
+                }
+            }
+            ui.separator();
+            if widgets::menu_item(ui, icons::COPY, "Duplicar · Ctrl+D", false) {
+                action = Some(MenuAction::Duplicate);
+            }
+            let (lock_icon, lock_label) = if locked {
+                (icons::LOCK_OPEN, "Desbloquear")
+            } else {
+                (icons::LOCK, "Bloquear")
+            };
+            if widgets::menu_item(ui, lock_icon, lock_label, false) {
+                action = Some(MenuAction::Lock(!locked));
+            }
+            if widgets::menu_item(ui, icons::TRASH, "Excluir · Delete", true) {
+                action = Some(MenuAction::Delete);
+            }
+        });
+        match action {
+            Some(MenuAction::Order(front, step)) => self.reorder(front, step),
+            Some(MenuAction::Duplicate) => self.duplicate(),
+            Some(MenuAction::Lock(lock)) => self.apply(false, |e| e.locked = lock),
+            Some(MenuAction::Delete) => self.delete_selection(),
+            None => {}
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui, area: Rect, host: &mut dyn Host) {
         let palette = theme::Palette::of(ui.ctx());
-        let width = TOOLS.len() as f32 * 34.0 + 16.0 + 74.0;
-        let rect = Rect::from_center_size(pos2(area.center().x, area.top() + 30.0), vec2(width, 44.0));
+        let width = TOOLS.len() as f32 * 34.0 + 16.0 + 108.0;
+        let shown = Rect::from_center_size(pos2(area.center().x, area.top() + 30.0), vec2(width, 44.0));
+        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p));
+        let near_top =
+            hover.is_some_and(|p| p.y < area.top() + 64.0 && (p.x - area.center().x).abs() < width / 2.0 + 80.0);
+        let over_bar = hover.is_some_and(|p| shown.expand(10.0).contains(p));
+        let busy = !matches!(self.drag, Drag::None);
+        let visible = self.toolbar_pinned || ((near_top || over_bar) && !busy);
+        let shown_amount =
+            ui.ctx()
+                .animate_bool_with_time(Id::unique(("excalidraw-toolbar", &self.path)), visible, 0.15);
+        if shown_amount <= 0.0 {
+            let handle = Rect::from_center_size(pos2(area.center().x, area.top() + 7.0), vec2(56.0, 5.0));
+            ui.painter().rect_filled(handle, 3, palette.separator);
+            return;
+        }
+        let rect = shown.translate(vec2(0.0, -(1.0 - shown_amount) * 56.0));
         let mut child = ui.new_child(
             UiBuilder::new()
                 .max_rect(rect)
                 .layout(Layout::left_to_right(Align::Center)),
         );
+        child.set_opacity(shown_amount);
         let frame = Frame::new()
             .fill(palette.surface)
             .corner_radius(CornerRadius::same(12))
@@ -3012,6 +3156,19 @@ impl Editor {
                 && let Err(err) = self.save(host)
             {
                 host.error(&err);
+            }
+            let pinned = self.toolbar_pinned;
+            let (pin_tip, pin_color) = if pinned {
+                (
+                    "Soltar a barra (ela some e aparece ao passar o mouse no topo)",
+                    Some(palette.accent),
+                )
+            } else {
+                ("Fixar a barra", None)
+            };
+            if widgets::icon_button_ex(ui, icons::PUSH_PIN, pin_tip, 30.0, pin_color).clicked() {
+                self.toolbar_pinned = !pinned;
+                crate::config::set_toolbar_pinned(host, self.toolbar_pinned);
             }
         });
     }
@@ -3322,10 +3479,10 @@ impl Editor {
                             if choice_button(ui, icons::ARROW_LINE_DOWN, false, "Enviar para trás (Ctrl+Shift+[)") {
                                 changes.push(Change::Order(false, false));
                             }
-                            if choice_button(ui, icons::ARROW_DOWN, false, "Recuar") {
+                            if choice_button(ui, icons::ARROW_DOWN, false, "Recuar (Ctrl+[)") {
                                 changes.push(Change::Order(false, true));
                             }
-                            if choice_button(ui, icons::ARROW_UP, false, "Avançar") {
+                            if choice_button(ui, icons::ARROW_UP, false, "Avançar (Ctrl+])") {
                                 changes.push(Change::Order(true, true));
                             }
                             if choice_button(ui, icons::ARROW_LINE_UP, false, "Trazer para frente (Ctrl+Shift+])") {
@@ -3754,6 +3911,7 @@ impl FileView for Editor {
         }
         if self.editing.is_none() {
             self.pointer(ui, &response, &painter);
+            self.context_menu(&response);
         }
         if !self.pending_wrap.is_empty() && matches!(self.drag, Drag::Resize { .. }) {
             for id in self.pending_wrap.clone() {
@@ -3928,6 +4086,44 @@ fn draw_proposal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layer_steps_move_containers_with_their_text_and_groups() {
+        let mut random = Random::new();
+        let style = Style::default();
+        let element = |id: &str, container: Option<&str>, group: Option<&str>, random: &mut Random| {
+            let mut e = new_element("rectangle", 0.0, 0.0, &style, random);
+            e.id = id.to_string();
+            e.container_id = container.map(|c| Some(c.to_string()));
+            e.group_ids = group.map(|g| vec![g.to_string()]).unwrap_or_default();
+            e
+        };
+        let elements = vec![
+            element("blue", None, None, &mut random),
+            element("blue-text", Some("blue"), None, &mut random),
+            element("yellow", None, None, &mut random),
+            element("yellow-text", Some("yellow"), None, &mut random),
+            element("g1", None, Some("g"), &mut random),
+            element("g2", None, Some("g"), &mut random),
+        ];
+        let units = layer_units(elements);
+        let ids: Vec<Vec<&str>> = units
+            .iter()
+            .map(|u| u.iter().map(|e| e.id.as_str()).collect())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                vec!["blue", "blue-text"],
+                vec!["yellow", "yellow-text"],
+                vec!["g1", "g2"]
+            ]
+        );
+        assert_eq!(step_order(&[false, true, false], false), vec![1, 0, 2]);
+        assert_eq!(step_order(&[false, true, false], true), vec![0, 2, 1]);
+        assert_eq!(step_order(&[true, true, false], true), vec![2, 0, 1]);
+        assert_eq!(step_order(&[true, false, false], false), vec![0, 1, 2]);
+    }
 
     #[test]
     fn names_pasted_images_like_obsidian() {
