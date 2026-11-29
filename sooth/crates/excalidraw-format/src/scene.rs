@@ -615,6 +615,21 @@ impl Element {
         self.updated = now_millis();
     }
 
+    pub fn label_anchor(&self) -> Option<(f64, f64)> {
+        if !self.is_linear() {
+            return None;
+        }
+        let points = self.points.as_ref()?;
+        let middle = *points.get(points.len() / 2)?;
+        let previous = *points.get(points.len().saturating_sub(1) / 2)?;
+        let (mx, my) = if points.len() % 2 == 0 {
+            ((middle[0] + previous[0]) / 2.0, (middle[1] + previous[1]) / 2.0)
+        } else {
+            (middle[0], middle[1])
+        };
+        Some((self.x + mx, self.y + my))
+    }
+
     pub fn container(&self) -> Option<&str> {
         self.container_id.as_ref().and_then(|c| c.as_deref())
     }

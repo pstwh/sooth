@@ -852,7 +852,21 @@ pub fn draw_element(painter: &Painter, element: &Element, scene: &Scene, ctx: &C
                 painter.add(Shape::Path(PathShape::line(screen, PathStroke::new(width, color))));
             }
         }
-        "text" => draw_text(painter, element, ctx, opacity),
+        "text" => {
+            if element
+                .container()
+                .and_then(|id| scene.find(id))
+                .is_some_and(Element::is_linear)
+            {
+                let rect = Rect::from_two_pos(
+                    camera.to_screen(element.x, element.y),
+                    camera.to_screen(element.x + element.width, element.y + element.height),
+                )
+                .expand(4.0 * camera.zoom);
+                painter.rect_filled(rect, 3.0 * camera.zoom, canvas_background(scene, ctx.dark));
+            }
+            draw_text(painter, element, ctx, opacity)
+        }
         "image" => draw_image(painter, element, ctx, textures, opacity),
         "frame" | "magicframe" => {
             let polygon = transform(element, &outline(element), camera);

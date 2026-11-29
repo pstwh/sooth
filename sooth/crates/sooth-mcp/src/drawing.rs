@@ -121,6 +121,8 @@ fn style_from(op: &Value) -> Style {
     style
 }
 
+const ARROW_LABEL_WIDTH: f64 = 220.0;
+
 fn layout_label(document: &mut Document, container_id: &str) {
     let Some(container) = document.scene.find(container_id).cloned() else {
         return;
@@ -133,19 +135,8 @@ fn layout_label(document: &mut Document, container_id: &str) {
     };
     let font_size = text.font_size.unwrap_or(20.0);
     let original = text.original_text.clone().or(text.text.clone()).unwrap_or_default();
-    let (cx, cy, max_width) = if matches!(container.kind.as_str(), "arrow" | "line") {
-        let points = container.points.clone().unwrap_or_default();
-        let middle = points.get(points.len() / 2).copied().unwrap_or([0.0, 0.0]);
-        let previous = points
-            .get(points.len().saturating_sub(1) / 2)
-            .copied()
-            .unwrap_or([0.0, 0.0]);
-        let (mx, my) = if points.len() % 2 == 0 {
-            ((middle[0] + previous[0]) / 2.0, (middle[1] + previous[1]) / 2.0)
-        } else {
-            (middle[0], middle[1])
-        };
-        (container.x + mx, container.y + my, 220.0)
+    let (cx, cy, max_width) = if let Some((x, y)) = container.label_anchor() {
+        (x, y, ARROW_LABEL_WIDTH)
     } else {
         let factor = match container.kind.as_str() {
             "ellipse" => std::f64::consts::FRAC_1_SQRT_2,

@@ -226,6 +226,8 @@ pub struct Editor {
     toolbar_pinned: bool,
 }
 
+const ARROW_LABEL_WIDTH: f64 = 220.0;
+
 fn layer_key(element: &Element) -> String {
     match (element.group_ids.last(), element.container()) {
         (Some(group), _) => format!("group:{group}"),
@@ -1244,13 +1246,27 @@ impl Editor {
         let Some(text) = scene.find(text_id.as_str()).cloned() else {
             return;
         };
+        let font_size = text.font_size.unwrap_or(20.0);
+        let line_height = text.line_height.unwrap_or(1.25);
+        if let Some((cx, cy)) = container.label_anchor() {
+            let original = text.original_text.clone().or(text.text.clone()).unwrap_or_default();
+            let wrapped = wrap_text(painter, &original, font_size, text.font_family, ARROW_LABEL_WIDTH);
+            let (width, height) = render::measure_text(painter, &wrapped, font_size, text.font_family, line_height);
+            if let Some(t) = scene.find_mut(&text_id) {
+                t.text = Some(wrapped);
+                t.width = width;
+                t.height = height;
+                t.angle = 0.0;
+                t.x = cx - width / 2.0;
+                t.y = cy - height / 2.0;
+            }
+            return;
+        }
         let factor = match container.kind.as_str() {
             "ellipse" => std::f64::consts::FRAC_1_SQRT_2,
             "diamond" => 0.5,
             _ => 1.0,
         };
-        let font_size = text.font_size.unwrap_or(20.0);
-        let line_height = text.line_height.unwrap_or(1.25);
         let max_width = (container.width.abs() * factor - BOUND_PADDING * 2.0).max(font_size);
         let original = text.original_text.clone().or(text.text.clone()).unwrap_or_default();
         let wrapped = wrap_text(painter, &original, font_size, text.font_family, max_width);
@@ -1291,6 +1307,25 @@ impl Editor {
                 }
                 _ => cy - height / 2.0,
             };
+        }
+    }
+
+    fn place_arrow_labels(&mut self) {
+        let scene = &mut self.document.scene;
+        let labels: Vec<(String, (f64, f64))> = scene
+            .elements
+            .iter()
+            .filter(|e| !e.is_deleted && e.is_linear())
+            .filter_map(|arrow| Some((arrow.bound_text_id()?, arrow.label_anchor()?)))
+            .collect();
+        for (text_id, (cx, cy)) in labels {
+            if let Some(text) = scene.find_mut(&text_id) {
+                let (x, y) = (cx - text.width / 2.0, cy - text.height / 2.0);
+                if (text.x - x).abs() > 0.01 || (text.y - y).abs() > 0.01 {
+                    text.x = x;
+                    text.y = y;
+                }
+            }
         }
     }
 
@@ -2116,7 +2151,7 @@ impl Editor {
             if let [(id, kind)] = selected.as_slice() {
                 if kind == "text" {
                     self.start_text_edit(id);
-                } else if matches!(kind.as_str(), "rectangle" | "diamond" | "ellipse") {
+                } else if matches!(kind.as_str(), "rectangle" | "diamond" | "ellipse" | "arrow" | "line") {
                     self.edit_container_text(id, painter);
                 }
             }
@@ -2255,7 +2290,7 @@ impl Editor {
                         .unwrap_or_default();
                     if kind == "text" {
                         self.start_text_edit(&id);
-                    } else if matches!(kind.as_str(), "rectangle" | "diamond" | "ellipse") {
+                    } else if matches!(kind.as_str(), "rectangle" | "diamond" | "ellipse" | "arrow" | "line") {
                         self.edit_container_text(&id, painter);
                     }
                 }
@@ -3947,6 +3982,7 @@ impl FileView for Editor {
                 self.layout_bound_text(&container, &painter);
             }
         }
+        self.place_arrow_labels();
         let hidden: HashSet<String> = self.editing.as_ref().map(|e| e.id.clone()).into_iter().collect();
         let render_ctx = RenderContext {
             camera: self.camera,
