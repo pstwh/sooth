@@ -9,7 +9,7 @@ O cofre é só uma pasta de arquivos `.md`. O sooth lê e grava as mesmas config
 | O que | Onde | Comportamento |
 |---|---|---|
 | Arquivos e links | `.obsidian/app.json` | pasta de anexos (`/`, `./`, `./Assets`, pasta fixa), local de novas notas, formato dos links (mais curto, relativo, absoluto), `[[wikilinks]]` ou links markdown, atualizar links ao renomear |
-| Notas diárias | `.obsidian/daily-notes.json` | pasta, formato (moment.js: `YYYY-MM-DD`, `dddd`, `[literal]`...) e modelo |
+| Notas diárias | `.obsidian/daily-notes.json` | pasta, formato (moment.js: `YYYY-MM-DD`, `dddd`, `[literal]`...) e modelo. Sem configuração, o sooth usa `Diário/AAAA/MM/DD/AAAA-MM-DD.md` e grava isso no arquivo para o Obsidian seguir igual |
 | Modelos | `.obsidian/templates.json` | pasta, `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMATO}}` |
 | Favoritos | `.obsidian/bookmarks.json` | arquivos, pastas, buscas, títulos e grupos; itens desconhecidos são preservados |
 | Excalidraw | `.obsidian/plugins/obsidian-excalidraw-plugin/data.json` | plugin `excalidraw` |
@@ -31,7 +31,7 @@ Arquivos e pastas que começam com `.` são ignorados no índice, como no Obsidi
 - Busca global (Ctrl+Shift+F) com frases entre aspas, `-excluir`, `tag:#x`, `path:pasta`, `file:nome`, trechos destacados e clique que leva à linha.
 - Menções (backlinks), menções sem link, links de saída, links ainda não criados, estrutura de títulos com o título atual destacado, grafo local e informações da nota no painel direito.
 - Grafo global e local com simulação de forças, filtro por caminho, tags, anexos, links não criados e órfãs, arrastar nós, zoom e enquadramento.
-- Tags (com hierarquia `pai/filho`), favoritos, nota diária (Ctrl+Shift+D, anterior e próxima), inserir modelo (Alt+T), inserir data e hora, nota aleatória, histórico de versões de uma nota pelo git (ver e restaurar).
+- Tags (com hierarquia `pai/filho`), favoritos, nota diária (Ctrl+Shift+D, anterior e próxima; notas do dia antigas soltas continuam sendo encontradas pelo nome, e "Organizar notas do dia e reuniões em pastas por data" move as soltas para as pastas por data, atualizando os links), inserir modelo (Alt+T), inserir data e hora, nota aleatória, histórico de versões de uma nota pelo git (ver e restaurar).
 - Mudanças feitas fora do sooth (Obsidian aberto, sync, editor externo) aparecem na hora: o índice é atualizado e as notas abertas são recarregadas.
 - Tema claro, escuro ou do sistema, tamanho da fonte (Ctrl+= e Ctrl+-), largura de leitura, bandeja do sistema.
 
@@ -55,7 +55,7 @@ O mesmo motor da aplicação legada (PulseAudio no Linux, WASAPI no Windows, OGG
 
 - **Áudio e telas ficam fora do cofre**, em `~/.local/share/sooth/recordings/<id>/` (`session.json`, `audio.ogg`, `frames/*.webp`, `transcript.md`), só no computador que gravou. No cofre fica só a nota, com um link `[Gravação 27/11/2026 10:00 · 42 min](sooth://recording/<id>)` que o sooth mostra como cartão com player, e a transcrição. No Obsidian o link aparece como link comum; num computador sem o áudio o cartão avisa e a transcrição continua na nota.
 - **Gravar** (botão vermelho na faixa de ícones ou Ctrl+Shift+R) grava microfone e áudio do sistema e insere o link na nota aberta; marcadores (Ctrl+Shift+K) viram linhas `- [mm:ss]` logo abaixo.
-- **Gravação automática**: quando outro app usa o microfone (uma reunião), o sooth grava e, ao terminar, cria uma nota em `Reuniões/`. Gravações curtas demais são descartadas.
+- **Gravação automática**: quando outro app usa o microfone (uma reunião), o sooth grava e, ao terminar, cria uma nota em `Reuniões/AAAA/MM/DD/`. Gravações curtas demais são descartadas.
 - **Captura de tela**: durante a gravação o sooth salva a tela quando ela muda (detecção de mudança, WebP). Em Ajustes > Áudio há chaves separadas para as reuniões (automáticas) e para as gravações manuais. No Wayland o sistema pergunta na primeira vez quais telas compartilhar e o sooth guarda a permissão.
 - **Transcrição** pelo `sooth-asr-server` ou localmente com llama.cpp + Qwen3-ASR. O texto vai para `transcript.md` da gravação e para a nota, num callout recolhido `> [!transcript]-` logo abaixo do link, com marcações `[mm:ss]`.
 - **Gravações** (ícone de onda): lista por dia com player, duração, telas, status de transcrição e "Transcrever pendentes". Clicar abre a gravação: player, a tela de cada momento sincronizada com o áudio (miniaturas clicáveis), marcadores e a transcrição clicável por tempo. Apagar move a gravação para `recordings/.trash`.
