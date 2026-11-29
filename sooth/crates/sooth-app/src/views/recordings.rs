@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use egui::{Align, CursorIcon, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
+use egui::{Align, CursorIcon, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Ui, vec2};
 use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 use sooth_recordings::Session;
@@ -12,6 +16,7 @@ use crate::views::dialogs::Dialog;
 use crate::workspace::{Tab, TabKind};
 
 const REFRESH: Duration = Duration::from_secs(10);
+const ESTIMATED_ROW: f32 = 112.0;
 
 pub fn size_label(bytes: u64) -> String {
     if bytes >= 1024 * 1024 * 1024 {
@@ -60,21 +65,109 @@ fn audio_duration_ms(path: &std::path::Path) -> u64 {
         .unwrap_or(0)
 }
 
-impl App {
-    pub fn sessions(&mut self) -> Vec<Session> {
-        let stale = self.sessions_at.is_none_or(|at| at.elapsed() > REFRESH);
-        if stale {
-            self.sessions = match &self.vault {
-                Some(vault) => sooth_recordings::list_for(&vault.root),
-                None => Vec::new(),
-            };
-            self.sessions_at = Some(Instant::now());
+#[derive(Clone)]
+pub struct RecordingRow {
+    pub session: Session,
+    pub audio: Option<PathBuf>,
+    pub day: String,
+    pub url: String,
+    search: String,
+}
+
+struct Loaded {
+    rows: Vec<RecordingRow>,
+    bytes: u64,
+}
+
+#[derive(Default)]
+pub struct RecordingsList {
+    rows: Arc<Vec<RecordingRow>>,
+    bytes: u64,
+    vault: Option<PathBuf>,
+    loaded_at: Option<Instant>,
+    loading: Option<Receiver<Loaded>>,
+    heights: HashMap<String, f32>,
+}
+
+fn load_rows(vault_root: &Path) -> Loaded {
+    let mut bytes = 0;
+    let rows = sooth_recordings::list_for(vault_root)
+        .into_iter()
+        .map(|session| {
+            bytes += session.media_bytes();
+            RecordingRow {
+                audio: session.main_audio(),
+                day: session
+                    .started()
+                    .map(crate::views::recording::day_label)
+                    .unwrap_or_default(),
+                url: url_of(&session.id),
+                search: format!(
+                    "{}\n{}\n{}",
+                    session.title.to_lowercase(),
+                    session.id,
+                    session.note.as_deref().unwrap_or_default().to_lowercase()
+                ),
+                session,
+            }
+        })
+        .collect();
+    Loaded { rows, bytes }
+}
+
+impl RecordingsList {
+    pub fn poll(&mut self, vault_root: Option<&Path>, ctx: &egui::Context) {
+        if let Some(receiver) = &self.loading {
+            match receiver.try_recv() {
+                Ok(loaded) => {
+                    self.rows = Arc::new(loaded.rows);
+                    self.bytes = loaded.bytes;
+                    self.loading = None;
+                }
+                Err(TryRecvError::Disconnected) => self.loading = None,
+                Err(TryRecvError::Empty) => {}
+            }
         }
-        self.sessions.clone()
+        let Some(root) = vault_root else {
+            return;
+        };
+        if self.vault.as_deref() != Some(root) {
+            self.rows = Arc::default();
+            self.bytes = 0;
+            self.loading = None;
+            self.loaded_at = None;
+            self.vault = Some(root.to_path_buf());
+        }
+        let stale = self.loaded_at.is_none_or(|at| at.elapsed() > REFRESH);
+        if stale && self.loading.is_none() {
+            let (sender, receiver) = channel();
+            let root = root.to_path_buf();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(load_rows(&root));
+                ctx.request_repaint();
+            });
+            self.loading = Some(receiver);
+            self.loaded_at = Some(Instant::now());
+        }
     }
 
+    pub fn invalidate(&mut self) {
+        self.loaded_at = None;
+    }
+
+    pub fn loaded(&self) -> bool {
+        self.vault.is_some() && !(self.rows.is_empty() && self.loading.is_some())
+    }
+
+    fn remove(&mut self, id: &str) {
+        Arc::make_mut(&mut self.rows).retain(|row| row.session.id != id);
+    }
+}
+
+impl App {
     pub fn invalidate_sessions(&mut self) {
-        self.sessions_at = None;
+        self.recordings_list.invalidate();
         self.media.forget_sessions();
     }
 
@@ -111,6 +204,7 @@ impl App {
                 if self.media.player.as_ref().is_some_and(|(key, _)| key == &url_of(id)) {
                     self.media.player = None;
                 }
+                self.recordings_list.remove(id);
                 self.invalidate_sessions();
                 self.notify(format!("Gravação movida para {}", path.display()));
             }
@@ -283,10 +377,11 @@ fn header(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn session_row(app: &mut App, ui: &mut Ui, session: &Session, busy: bool, actions: &mut Vec<Action>) {
+fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actions: &mut Vec<Action>) {
     let palette = Palette::of(ui.ctx());
-    let url = url_of(&session.id);
-    let local = session.main_audio();
+    let session = &row.session;
+    let url = &row.url;
+    let local = &row.audio;
     Frame::new()
         .fill(palette.well)
         .corner_radius(12)
@@ -358,11 +453,11 @@ fn session_row(app: &mut App, ui: &mut Ui, session: &Session, busy: bool, action
                 actions.push(Action::Open(session.id.clone()));
             }
             ui.add_space(4.0);
-            match &local {
+            match local {
                 Some(audio) => {
                     let width = ui.available_width();
                     app.media
-                        .audio_widget_labeled(ui, &url, audio, width, &session.duration_text());
+                        .audio_widget_labeled(ui, url, audio, width, &session.duration_text());
                 }
                 None => {
                     ui.label(
@@ -412,15 +507,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         return;
     }
     let needle = filter.to_lowercase();
-    let sessions: Vec<Session> = app
-        .sessions()
-        .into_iter()
-        .filter(|s| {
-            needle.is_empty()
-                || s.title.to_lowercase().contains(&needle)
-                || s.id.contains(&needle)
-                || s.note.as_deref().is_some_and(|n| n.to_lowercase().contains(&needle))
-        })
+    let vault_root = app.vault.as_ref().map(|v| v.root.clone());
+    app.recordings_list.poll(vault_root.as_deref(), ui.ctx());
+    let rows = app.recordings_list.rows.clone();
+    let shown: Vec<&RecordingRow> = rows
+        .iter()
+        .filter(|row| needle.is_empty() || row.search.contains(&needle))
         .collect();
     let Some(vault) = &app.vault else {
         return;
@@ -431,19 +523,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .filter(|(path, entry)| entry.kind == FileKind::Audio && path.to_lowercase().contains(&needle))
         .map(|(path, _)| path.clone())
         .collect();
-    let pending: Vec<String> = sessions
+    let pending: Vec<String> = shown
         .iter()
-        .filter(|s| s.transcript.is_none() && s.has_media())
-        .map(|s| url_of(&s.id))
+        .filter(|row| row.session.transcript.is_none() && row.audio.is_some())
+        .map(|row| row.url.clone())
         .collect();
-    let total_bytes: u64 = sessions.iter().map(Session::media_bytes).sum();
+    let total_bytes = app.recordings_list.bytes;
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
         widgets::search_field(ui, "recordings-search", &mut filter, "Filtrar gravações", 260.0);
         ui.label(
             RichText::new(format!(
                 "{} gravações · {} sem transcrição · {}",
-                sessions.len(),
+                shown.len(),
                 pending.len(),
                 size_label(total_bytes)
             ))
@@ -541,7 +633,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     });
                 ui.add_space(10.0);
             }
-            if sessions.is_empty() {
+            if !app.recordings_list.loaded() {
+                ui.add(egui::Spinner::new().size(18.0));
+            } else if shown.is_empty() {
                 widgets::empty_state(
                     ui,
                     icons::WAVEFORM,
@@ -549,25 +643,41 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     "Use o botão Gravar ou ligue a gravação automática em Ajustes.",
                 );
             }
-            let mut last_day = String::new();
-            for session in &sessions {
-                let day = session
-                    .started()
-                    .map(crate::views::recording::day_label)
-                    .unwrap_or_default();
-                if day != last_day {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(&day)
-                            .font(theme::semibold(12.0))
-                            .color(palette.text_secondary),
-                    );
-                    ui.add_space(4.0);
-                    last_day = day;
+            let width = ui.available_width();
+            let mut last_day = "";
+            for row in &shown {
+                let first_of_day = row.day != last_day;
+                last_day = &row.day;
+                let key = format!("{}:{}", row.session.id, u8::from(first_of_day));
+                let height = app
+                    .recordings_list
+                    .heights
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(if first_of_day {
+                        ESTIMATED_ROW + 28.0
+                    } else {
+                        ESTIMATED_ROW
+                    });
+                let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
+                if !ui.is_rect_visible(rect) {
+                    ui.allocate_space(vec2(width, height));
+                    continue;
                 }
-                let url = url_of(&session.id);
-                let busy = status.current.as_deref() == Some(url.as_str()) || status.pending.contains(&url);
-                session_row(app, ui, session, busy, &mut actions);
+                let busy = status.current.as_deref() == Some(row.url.as_str()) || status.pending.contains(&row.url);
+                let block = ui.scope(|ui| {
+                    if first_of_day {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(&row.day)
+                                .font(theme::semibold(12.0))
+                                .color(palette.text_secondary),
+                        );
+                        ui.add_space(4.0);
+                    }
+                    session_row(app, ui, row, busy, &mut actions);
+                });
+                app.recordings_list.heights.insert(key, block.response.rect.height());
             }
         });
     for action in actions {

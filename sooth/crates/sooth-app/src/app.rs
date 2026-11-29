@@ -122,8 +122,7 @@ pub struct App {
     pub review: crate::review::ReviewState,
     pub side_chat: crate::services::side_chat::SideChat,
     pub export: Option<crate::views::export::ExportState>,
-    pub sessions: Vec<sooth_recordings::Session>,
-    pub sessions_at: Option<Instant>,
+    pub recordings_list: crate::views::recordings::RecordingsList,
     pub import: Option<crate::views::import::ImportState>,
 }
 
@@ -208,8 +207,7 @@ impl App {
             review: Default::default(),
             side_chat: Default::default(),
             export: None,
-            sessions: Vec::new(),
-            sessions_at: None,
+            recordings_list: Default::default(),
             import: None,
         };
         let requested = std::env::args().nth(1).filter(|a| Path::new(a).is_dir());

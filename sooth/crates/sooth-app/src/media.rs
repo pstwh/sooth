@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use egui::{Align2, Color32, Sense, TextureHandle, Ui, pos2, vec2};
@@ -14,8 +15,35 @@ pub enum Slot<T> {
     Failed,
 }
 
+const PEAK_WORKERS: usize = 2;
+
+#[derive(Default)]
+struct PeakJobs {
+    waiting: Vec<(String, PathBuf)>,
+    workers: usize,
+}
+
+fn run_peak_jobs(jobs: Arc<Mutex<PeakJobs>>, events: Events) {
+    loop {
+        let next = {
+            let mut jobs = jobs.lock().unwrap_or_else(|e| e.into_inner());
+            match jobs.waiting.pop() {
+                Some(job) => job,
+                None => {
+                    jobs.workers -= 1;
+                    return;
+                }
+            }
+        };
+        let (key, path) = next;
+        let result = oggopus::load_or_compute_peaks_at(&path, &peaks_cache(&path)).map_err(|e| e.to_string());
+        events.send(AppEvent::Peaks { key, result });
+    }
+}
+
 pub struct Media {
     events: Events,
+    peak_jobs: Arc<Mutex<PeakJobs>>,
     images: HashMap<String, (Option<SystemTime>, Slot<TextureHandle>)>,
     pending_images: HashMap<String, Option<SystemTime>>,
     peaks: HashMap<String, Slot<Vec<f32>>>,
@@ -122,6 +150,7 @@ impl Media {
     pub fn new(events: Events) -> Self {
         Self {
             events,
+            peak_jobs: Arc::default(),
             images: HashMap::new(),
             pending_images: HashMap::new(),
             peaks: HashMap::new(),
@@ -151,6 +180,7 @@ impl Media {
         self.images.clear();
         self.pending_images.clear();
         self.peaks.clear();
+        self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner()).waiting.clear();
         self.player = None;
     }
 
@@ -234,13 +264,14 @@ impl Media {
             return;
         }
         self.peaks.insert(key.to_string(), Slot::Loading);
-        let events = self.events.clone();
-        let path = path.to_path_buf();
-        let key = key.to_string();
-        std::thread::spawn(move || {
-            let result = oggopus::load_or_compute_peaks_at(&path, &peaks_cache(&path)).map_err(|e| e.to_string());
-            events.send(AppEvent::Peaks { key, result });
-        });
+        let mut jobs = self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.waiting.push((key.to_string(), path.to_path_buf()));
+        if jobs.workers < PEAK_WORKERS {
+            jobs.workers += 1;
+            let queue = self.peak_jobs.clone();
+            let events = self.events.clone();
+            std::thread::spawn(move || run_peak_jobs(queue, events));
+        }
     }
 
     pub fn toggle_play(&mut self, key: &str, path: &Path) {
