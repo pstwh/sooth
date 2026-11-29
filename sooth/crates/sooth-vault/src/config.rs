@@ -207,15 +207,36 @@ pub fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+pub const DEFAULT_DAILY_FOLDER: &str = "Diário";
+pub const DEFAULT_DAILY_FORMAT: &str = "YYYY/MM/DD/YYYY-MM-DD";
+
+fn daily_configured(map: &serde_json::Map<String, Value>) -> bool {
+    string(map, "folder").is_some_and(|f| !f.trim().is_empty())
+        || string(map, "format").is_some_and(|f| !f.trim().is_empty())
+}
+
 pub fn load_daily(root: &Path) -> DailyNotesConfig {
     let map = read_json(&config_path(root, "daily-notes.json")).unwrap_or_default();
+    let configured = daily_configured(&map);
     DailyNotesConfig {
-        folder: string(&map, "folder").unwrap_or_default(),
+        folder: if configured {
+            string(&map, "folder").unwrap_or_default()
+        } else {
+            DEFAULT_DAILY_FOLDER.into()
+        },
         format: string(&map, "format")
             .filter(|f| !f.trim().is_empty())
-            .unwrap_or_else(|| "YYYY-MM-DD".into()),
+            .unwrap_or_else(|| if configured { "YYYY-MM-DD" } else { DEFAULT_DAILY_FORMAT }.into()),
         template: string(&map, "template").unwrap_or_default(),
     }
+}
+
+pub fn remember_daily(root: &Path, config: &DailyNotesConfig) -> std::io::Result<()> {
+    let map = read_json(&config_path(root, "daily-notes.json")).unwrap_or_default();
+    if daily_configured(&map) {
+        return Ok(());
+    }
+    save_daily(root, config)
 }
 
 pub fn save_daily(root: &Path, config: &DailyNotesConfig) -> std::io::Result<()> {

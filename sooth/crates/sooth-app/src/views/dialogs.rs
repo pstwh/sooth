@@ -7,6 +7,7 @@ use crate::app::App;
 pub enum Dialog {
     ConfirmDelete(String),
     ConfirmDeleteRecording(String),
+    OrganizeNotes(Vec<(String, String)>),
     Rename {
         path: String,
         name: String,
@@ -121,6 +122,57 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Some(false) => None,
                 None if close => None,
                 None => Some(Dialog::ConfirmDeleteRecording(id)),
+            }
+        }
+        Dialog::OrganizeNotes(plan) => {
+            let mut answer = None;
+            let (_, close) = sheet(ctx, "organize-notes", 520.0, |ui| {
+                ui.label(
+                    RichText::new(format!("Organizar {} notas em pastas por data?", plan.len()))
+                        .font(theme::semibold(15.0))
+                        .color(palette.text),
+                );
+                ui.label(
+                    RichText::new(
+                        "Notas do dia soltas e reuniões vão para pastas AAAA/MM/DD. Os links para elas são \
+                         atualizados e o nome dos arquivos não muda.",
+                    )
+                    .font(theme::regular(12.5))
+                    .color(palette.text_secondary),
+                );
+                ui.add_space(8.0);
+                for (from, to) in plan.iter().take(6) {
+                    ui.label(
+                        RichText::new(format!("{from}  →  {}", sooth_vault::parent_of(to)))
+                            .font(theme::mono(11.5))
+                            .color(palette.text_secondary),
+                    );
+                }
+                if plan.len() > 6 {
+                    ui.label(
+                        RichText::new(format!("e mais {}", plan.len() - 6))
+                            .font(theme::regular(12.0))
+                            .color(palette.text_tertiary),
+                    );
+                }
+                ui.add_space(12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if Button::primary("Organizar").show(ui).clicked() || enter {
+                        answer = Some(true);
+                    }
+                    if Button::new("Cancelar").show(ui).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            match answer {
+                Some(true) => {
+                    app.organize_dated_notes(plan);
+                    None
+                }
+                Some(false) => None,
+                None if close => None,
+                None => Some(Dialog::OrganizeNotes(plan)),
             }
         }
         Dialog::Rename { path, mut name } => {

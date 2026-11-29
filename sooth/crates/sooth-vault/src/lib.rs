@@ -183,6 +183,10 @@ enum Change {
     Structure,
 }
 
+pub fn dated_folder(base: &str, date: chrono::NaiveDate) -> String {
+    join(&normalize(base), &date.format("%Y/%m/%d").to_string())
+}
+
 fn sort_backlinks(list: &mut [Backlink]) {
     list.sort_by(|a, b| a.source.cmp(&b.source).then(a.link.line.cmp(&b.link.line)));
 }
@@ -1069,9 +1073,62 @@ impl Vault {
         }
     }
 
-    pub fn daily_note_path(&self, date: chrono::NaiveDate) -> String {
+    pub fn daily_target_path(&self, date: chrono::NaiveDate) -> String {
         let name = moment::format_date(date, &self.daily.format);
         join(&normalize(&self.daily.folder), &format!("{name}.md"))
+    }
+
+    pub fn daily_note_path(&self, date: chrono::NaiveDate) -> String {
+        let target = self.daily_target_path(date);
+        if self.files.contains_key(&target) {
+            return target;
+        }
+        let stem = stem_of(&target).to_lowercase();
+        self.by_name
+            .get(&stem)
+            .and_then(|candidates| {
+                candidates
+                    .iter()
+                    .find(|p| p.ends_with(".md") && stem_of(p).to_lowercase() == stem)
+            })
+            .cloned()
+            .unwrap_or(target)
+    }
+
+    pub fn remember_daily_config(&self) {
+        let _ = config::remember_daily(&self.root, &self.daily);
+    }
+
+    pub fn organize_plan(&self, meetings_folder: &str) -> Vec<(String, String)> {
+        let daily_folder = normalize(&self.daily.folder);
+        let meetings = normalize(meetings_folder);
+        let mut plan = Vec::new();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for path in self.notes_sorted() {
+            let parent = parent_of(path);
+            let stem = stem_of(path);
+            let target = if let Ok(date) = chrono::NaiveDate::parse_from_str(stem, "%Y-%m-%d") {
+                if !parent.is_empty() && parent != daily_folder {
+                    continue;
+                }
+                self.daily_target_path(date)
+            } else if !meetings.is_empty() && parent == meetings {
+                let Some(date) = stem
+                    .get(..10)
+                    .and_then(|prefix| chrono::NaiveDate::parse_from_str(prefix, "%Y-%m-%d").ok())
+                else {
+                    continue;
+                };
+                join(&dated_folder(&meetings, date), name_of(path))
+            } else {
+                continue;
+            };
+            if target == *path || self.exists(&target) || !taken.insert(target.to_lowercase()) {
+                continue;
+            }
+            plan.push((path.clone(), target));
+        }
+        plan
     }
 
     pub fn template_files(&self) -> Vec<String> {
@@ -1355,6 +1412,51 @@ mod tests {
         let incremental = link_snapshot(&vault);
         vault.rebuild();
         assert_eq!(incremental, link_snapshot(&vault));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn daily_notes_and_meetings_go_into_dated_folders() {
+        let (root, mut vault) = temp_vault(&[
+            ("2026-11-27.md", "ontem [[2026-11-27 09.00 Reunião]]"),
+            ("Reuniões/2026-11-27 09.00 Reunião.md", "pauta"),
+            ("Reuniões/Pauta geral.md", "x"),
+            ("Projetos/2026-11-20.md", "not a daily note"),
+            ("Diário/2026/11/26/2026-11-26.md", "already there"),
+        ]);
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        assert_eq!(vault.daily_note_path(day), "Diário/2026/11/28/2026-11-28.md");
+        let yesterday = chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
+        assert_eq!(vault.daily_note_path(yesterday), "2026-11-27.md");
+        assert_eq!(dated_folder("Reuniões", day), "Reuniões/2026/11/28");
+        let plan = vault.organize_plan("Reuniões");
+        assert_eq!(
+            plan,
+            vec![
+                (
+                    "2026-11-27.md".to_string(),
+                    "Diário/2026/11/27/2026-11-27.md".to_string()
+                ),
+                (
+                    "Reuniões/2026-11-27 09.00 Reunião.md".to_string(),
+                    "Reuniões/2026/11/27/2026-11-27 09.00 Reunião.md".to_string()
+                ),
+            ]
+        );
+        for (from, to) in &plan {
+            vault.rename(from, to).unwrap();
+        }
+        assert_eq!(vault.daily_note_path(yesterday), "Diário/2026/11/27/2026-11-27.md");
+        assert!(
+            vault.notes["Diário/2026/11/27/2026-11-27.md"]
+                .content
+                .contains("[[2026-11-27 09.00 Reunião]]")
+        );
+        assert!(vault.organize_plan("Reuniões").is_empty());
+        vault.remember_daily_config();
+        let saved = config::load_daily(&root);
+        assert_eq!(saved.folder, "Diário");
+        assert_eq!(saved.format, config::DEFAULT_DAILY_FORMAT);
         std::fs::remove_dir_all(root).unwrap();
     }
 

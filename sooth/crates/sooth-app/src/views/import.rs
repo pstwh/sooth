@@ -160,8 +160,12 @@ pub fn poll(app: &mut App) {
     if created.is_empty() && !done {
         return;
     }
-    let folder = sooth_vault::normalize(&app.settings.audio.meetings_folder);
+    let meetings = app.settings.audio.meetings_folder.clone();
     for mut imported in created {
+        let folder = match imported.session.started() {
+            Some(started) => sooth_vault::dated_folder(&meetings, started.date_naive()),
+            None => sooth_vault::normalize(&meetings),
+        };
         let result = app
             .vault
             .as_mut()

@@ -74,6 +74,12 @@ pub const BUILTINS: &[Builtin] = &[
         keys: None,
     },
     Builtin {
+        id: "organize-dated-notes",
+        name: "Organizar notas do dia e reuniões em pastas por data",
+        icon: icons::FOLDER_OPEN,
+        keys: None,
+    },
+    Builtin {
         id: "search",
         name: "Buscar em todas as notas",
         icon: icons::MAGNIFYING_GLASS,
@@ -444,6 +450,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
             });
         }
         "daily" => app.open_daily(chrono::Local::now().date_naive()),
+        "organize-dated-notes" => app.ask_organize_dated_notes(),
         "daily-prev" | "daily-next" => {
             let base = app
                 .active_path()

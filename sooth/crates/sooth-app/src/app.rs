@@ -826,6 +826,36 @@ impl App {
         }
     }
 
+    pub fn ask_organize_dated_notes(&mut self) {
+        let Some(vault) = &self.vault else {
+            return;
+        };
+        let plan = vault.organize_plan(&self.settings.audio.meetings_folder);
+        if plan.is_empty() {
+            self.notify("As notas do dia e as reuniões já estão nas pastas por data");
+            return;
+        }
+        self.dialog = Some(dialogs::Dialog::OrganizeNotes(plan));
+    }
+
+    pub fn organize_dated_notes(&mut self, plan: Vec<(String, String)>) {
+        let total = plan.len();
+        let mut moved = 0;
+        for (from, to) in plan {
+            self.rename(&from, &to);
+            if self.vault.as_ref().is_some_and(|v| v.files.contains_key(&to)) {
+                moved += 1;
+            }
+        }
+        if moved == total {
+            self.notify(format!("{moved} notas organizadas em pastas por data"));
+        } else {
+            self.error(format!(
+                "{moved} de {total} notas organizadas; as outras não puderam ser movidas"
+            ));
+        }
+    }
+
     pub fn open_daily(&mut self, date: chrono::NaiveDate) {
         let Some(vault) = &mut self.vault else {
             return;
@@ -843,6 +873,7 @@ impl App {
             };
             let title = sooth_vault::stem_of(&path).to_string();
             let content = vault.apply_template(&template, &title);
+            vault.remember_daily_config();
             if let Err(err) = vault.write_text(&path, &content) {
                 self.error(err.to_string());
                 return;
@@ -1459,7 +1490,8 @@ impl App {
                 note
             }
             None => {
-                let folder = sooth_vault::normalize(&self.settings.audio.meetings_folder);
+                let folder =
+                    sooth_vault::dated_folder(&self.settings.audio.meetings_folder, saved.started_at.date_naive());
                 let kind = if saved.origin == Origin::Auto {
                     "Reunião"
                 } else {

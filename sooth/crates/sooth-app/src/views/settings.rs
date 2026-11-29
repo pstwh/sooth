@@ -558,6 +558,7 @@ fn daily(app: &mut App, ui: &mut Ui) {
     let mut daily = vault.daily.clone();
     let mut templates = vault.templates.clone();
     let mut save_daily = false;
+    let mut organize = false;
     let mut save_templates = false;
     ui.label(
         RichText::new("Compatível com os plugins nativos \"Notas diárias\" e \"Modelos\" do Obsidian.")
@@ -580,6 +581,17 @@ fn daily(app: &mut App, ui: &mut Ui) {
             save_daily |=
                 widgets::text_field(ui, "daily-template", &mut daily.template, "Modelos/Diário", 220.0).lost_focus();
         });
+        widgets::separator(ui);
+        row(
+            ui,
+            "Organizar notas antigas",
+            "Move notas do dia soltas e reuniões para as pastas por data, atualizando os links",
+            |ui| {
+                if widgets::Button::new("Organizar…").small().show(ui).clicked() {
+                    organize = true;
+                }
+            },
+        );
     });
     widgets::section_title(ui, "Modelos");
     group(ui, |ui| {
@@ -611,6 +623,9 @@ fn daily(app: &mut App, ui: &mut Ui) {
     }
     if save_daily || save_templates {
         vault.reload_config();
+    }
+    if organize {
+        app.ask_organize_dated_notes();
     }
 }
 

@@ -1122,6 +1122,7 @@ impl Brain {
             self.vault.read_text(&rel).unwrap_or_default()
         };
         let content = self.vault.apply_template(&template, &title_of(&path));
+        self.vault.remember_daily_config();
         self.write_note(&path, &content)?;
         Ok((path, true))
     }
