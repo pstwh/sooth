@@ -7,6 +7,7 @@ pub mod pdf;
 pub mod plugin_install;
 pub mod recording;
 pub mod side_chat;
+pub mod storage;
 pub mod sync;
 pub mod terminal;
 pub mod transcription;

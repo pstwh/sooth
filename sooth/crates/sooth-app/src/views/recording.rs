@@ -13,6 +13,7 @@ pub struct RecordingTab {
     pub session: Session,
     title: String,
     transcript: Option<String>,
+    sizes: (u64, u64),
     loaded_at: std::time::Instant,
 }
 
@@ -55,6 +56,7 @@ impl RecordingTab {
             id: session.id.clone(),
             title: session.title.clone(),
             transcript: session.transcript_text(),
+            sizes: session.media_sizes(),
             session,
             loaded_at: std::time::Instant::now(),
         }
@@ -73,6 +75,7 @@ impl RecordingTab {
     fn reload(&mut self) {
         if let Some(session) = sooth_recordings::load(&self.id) {
             self.transcript = session.transcript_text();
+            self.sizes = session.media_sizes();
             self.session = session;
         }
         self.loaded_at = std::time::Instant::now();
@@ -85,6 +88,7 @@ enum Action {
     OpenNote(String),
     Folder,
     Trash,
+    CopyTranscript(String),
     Rename(String),
 }
 
@@ -129,6 +133,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                     actions.push(Action::Rename(tab.title.clone()));
                 }
                 let transcript = tab.transcript.clone();
+                let (audio_bytes, frame_bytes) = tab.sizes;
                 ui.horizontal_wrapped(|ui| {
                     let mut meta = Vec::new();
                     if let Some(started) = session.started() {
@@ -143,12 +148,13 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                     if !session.frames.is_empty() {
                         meta.push(format!("{} telas", session.frames.len()));
                     }
-                    meta.push(size_label(session.media_bytes()));
+                    meta.push(size_label(audio_bytes + frame_bytes));
                     ui.label(
                         RichText::new(meta.join("  ·  "))
                             .font(theme::regular(12.5))
                             .color(palette.text_secondary),
-                    );
+                    )
+                    .on_hover_text(crate::views::recordings::sizes_tooltip(audio_bytes, frame_bytes));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::icon_button(ui, icons::TRASH, "Apagar a gravação").clicked() {
                             actions.push(Action::Trash);
@@ -164,6 +170,15 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                                 .clicked()
                         {
                             actions.push(Action::OpenNote(note.clone()));
+                        }
+                        if let Some(text) = transcript.as_ref().filter(|t| !t.trim().is_empty())
+                            && widgets::Button::new("Copiar transcrição")
+                                .icon(icons::COPY)
+                                .small()
+                                .show(ui)
+                                .clicked()
+                        {
+                            actions.push(Action::CopyTranscript(text.clone()));
                         }
                         if busy {
                             ui.add(egui::Spinner::new().size(14.0));
@@ -250,6 +265,10 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
             Action::OpenNote(note) => app.open_path(&note, true),
             Action::Folder => crate::media::open_external(&session.dir()),
             Action::Trash => app.dialog = Some(Dialog::ConfirmDeleteRecording(session.id.clone())),
+            Action::CopyTranscript(text) => {
+                ui.ctx().copy_text(text);
+                app.notify("Transcrição copiada");
+            }
             Action::Rename(title) => {
                 if let Some(mut stored) = sooth_recordings::load(&session.id) {
                     stored.title = title.trim().to_string();

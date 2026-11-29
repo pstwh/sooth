@@ -28,6 +28,24 @@ pub fn size_label(bytes: u64) -> String {
     }
 }
 
+pub fn sizes_tooltip(audio: u64, frames: u64) -> String {
+    if frames == 0 {
+        format!("Áudio: {}", size_label(audio))
+    } else {
+        format!("Áudio: {} · telas: {}", size_label(audio), size_label(frames))
+    }
+}
+
+pub fn copy_transcript(app: &mut App, ctx: &egui::Context, session: &Session) {
+    match session.transcript_text().filter(|t| !t.trim().is_empty()) {
+        Some(text) => {
+            ctx.copy_text(text);
+            app.notify("Transcrição copiada");
+        }
+        None => app.error("Não foi possível ler a transcrição desta gravação."),
+    }
+}
+
 pub fn duration_label(ms: u64) -> String {
     Session {
         duration_ms: ms,
@@ -71,6 +89,8 @@ pub struct RecordingRow {
     pub audio: Option<PathBuf>,
     pub day: String,
     pub url: String,
+    pub audio_bytes: u64,
+    pub frame_bytes: u64,
     search: String,
 }
 
@@ -94,8 +114,11 @@ fn load_rows(vault_root: &Path) -> Loaded {
     let rows = sooth_recordings::list_for(vault_root)
         .into_iter()
         .map(|session| {
-            bytes += session.media_bytes();
+            let (audio_bytes, frame_bytes) = session.media_sizes();
+            bytes += audio_bytes + frame_bytes;
             RecordingRow {
+                audio_bytes,
+                frame_bytes,
                 audio: session.main_audio(),
                 day: session
                     .started()
@@ -339,6 +362,7 @@ enum Action {
     OpenNote(String),
     Transcribe(String),
     Trash(String),
+    CopyTranscript(Box<Session>),
     MoveOut(String),
     MoveAllOut(Vec<String>),
     TranscribeMany(Vec<String>),
@@ -414,6 +438,11 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                     if widgets::icon_button(ui, icons::ARROW_SQUARE_OUT, "Abrir").clicked() {
                         actions.push(Action::Open(session.id.clone()));
                     }
+                    if session.transcript.is_some()
+                        && widgets::icon_button(ui, icons::COPY, "Copiar a transcrição").clicked()
+                    {
+                        actions.push(Action::CopyTranscript(Box::new(session.clone())));
+                    }
                     if busy {
                         ui.add(egui::Spinner::new().size(14.0));
                     } else if local.is_some()
@@ -441,6 +470,14 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                                 .font(theme::mono(11.5))
                                 .color(palette.text_tertiary),
                         );
+                    }
+                    if row.audio_bytes + row.frame_bytes > 0 {
+                        ui.label(
+                            RichText::new(size_label(row.audio_bytes + row.frame_bytes))
+                                .font(theme::mono(11.5))
+                                .color(palette.text_tertiary),
+                        )
+                        .on_hover_text(sizes_tooltip(row.audio_bytes, row.frame_bytes));
                     }
                     ui.label(
                         RichText::new(duration_label(session.duration_ms))
@@ -691,6 +728,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
             }
             Action::Trash(id) => app.dialog = Some(Dialog::ConfirmDeleteRecording(id)),
+            Action::CopyTranscript(session) => copy_transcript(app, ui.ctx(), &session),
             Action::MoveOut(audio) => match app.move_recording_out(&audio) {
                 Ok(_) => app.notify(format!("{} movida para fora do cofre", sooth_vault::name_of(&audio))),
                 Err(err) => app.error(err),

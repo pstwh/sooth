@@ -176,6 +176,11 @@ impl Session {
     }
 
     pub fn media_bytes(&self) -> u64 {
+        let (audio, frames) = self.media_sizes();
+        audio + frames
+    }
+
+    pub fn media_sizes(&self) -> (u64, u64) {
         let audio: u64 = self
             .audio_paths()
             .iter()
@@ -188,7 +193,7 @@ impl Session {
             .filter_map(|f| std::fs::metadata(self.frame_path(f)).ok())
             .map(|m| m.len())
             .sum();
-        audio + frames
+        (audio, frames)
     }
 }
 

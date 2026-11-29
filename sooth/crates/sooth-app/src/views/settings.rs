@@ -1,10 +1,16 @@
-use egui::{Align, Frame, Layout, Margin, RichText, ScrollArea, Ui};
+use egui::{
+    Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2,
+};
 use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::App;
 use crate::commands;
 use crate::services::plugin_install::{self, Installed};
+use crate::services::storage::{self, Part, Slice, Usage};
+use crate::views::recordings::size_label;
+
+const DISK_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
 use crate::views::center::page_header;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -27,6 +33,9 @@ pub struct SettingsUi {
     pub show_token: bool,
     pub plugin_source: String,
     pub install: Option<InstallJob>,
+    disk: Option<Usage>,
+    disk_requested: Option<std::time::Instant>,
+    disk_loading: Option<std::sync::mpsc::Receiver<Usage>>,
 }
 
 pub struct InstallJob {
@@ -434,6 +443,7 @@ fn general(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
             }
         });
     });
+    disk_usage(app, ui);
 }
 
 fn save_app_key(app: &mut App, key: &str, value: serde_json::Value) {
@@ -601,6 +611,241 @@ fn daily(app: &mut App, ui: &mut Ui) {
     }
     if save_daily || save_templates {
         vault.reload_config();
+    }
+}
+
+fn plural(count: u64, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+fn part_label(part: Part) -> &'static str {
+    match part {
+        Part::Audio => "Áudio das gravações",
+        Part::ImportedAudio => "Áudio importado da aplicação legada",
+        Part::Screens => "Telas capturadas",
+        Part::Transcripts => "Transcrições",
+        Part::Trash => "Gravações apagadas",
+        Part::Vault => "Cofre",
+        Part::Cache => "Cache",
+        Part::Other => "Outros",
+    }
+}
+
+fn part_detail(part: Part, slice: Slice) -> String {
+    match part {
+        Part::Audio => plural(slice.items, "gravação", "gravações"),
+        Part::ImportedAudio => format!(
+            "{} que continuam na pasta da aplicação legada",
+            plural(slice.items, "arquivo", "arquivos")
+        ),
+        Part::Screens => plural(slice.items, "imagem", "imagens"),
+        Part::Transcripts => plural(slice.items, "texto", "textos"),
+        Part::Trash => format!(
+            "{} na lixeira das gravações",
+            plural(slice.items, "gravação", "gravações")
+        ),
+        Part::Vault => format!("{}: notas e anexos", plural(slice.items, "arquivo", "arquivos")),
+        Part::Cache => "Formas de onda e compilação de plugins, refeitos quando preciso".into(),
+        Part::Other => "Plugins, ajustes, dados das gravações e o restante".into(),
+    }
+}
+
+fn part_color(part: Part, palette: &Palette) -> Color32 {
+    match part {
+        Part::Audio => palette.accent,
+        Part::ImportedAudio => palette.purple,
+        Part::Screens => palette.orange,
+        Part::Transcripts => palette.green,
+        Part::Trash => palette.red,
+        Part::Vault => palette.blue,
+        Part::Cache => palette.text_tertiary,
+        Part::Other => palette.fill_strong,
+    }
+}
+
+fn visible_parts(usage: &Usage) -> Vec<(Part, Slice)> {
+    Part::ALL
+        .into_iter()
+        .map(|part| (part, usage.slice(part)))
+        .filter(|(part, slice)| {
+            slice.bytes > 0 || matches!(part, Part::Audio | Part::Screens | Part::Transcripts | Part::Vault)
+        })
+        .collect()
+}
+
+fn usage_bar(ui: &mut Ui, usage: &Usage, palette: &Palette) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 5, palette.fill_strong);
+    let total = usage.total();
+    if total == 0 {
+        return;
+    }
+    let filled: Vec<(Part, Slice)> = visible_parts(usage)
+        .into_iter()
+        .filter(|(_, slice)| slice.bytes > 0)
+        .collect();
+    let mut left = rect.min.x;
+    let mut hovered = None;
+    for (index, (part, slice)) in filled.iter().enumerate() {
+        let width = (rect.width() * slice.bytes as f32 / total as f32).max(3.0);
+        let last = index + 1 == filled.len();
+        let right = if last {
+            rect.max.x
+        } else {
+            (left + width).min(rect.max.x)
+        };
+        let segment = Rect::from_min_max(pos2(left, rect.min.y), pos2(right, rect.max.y));
+        let corners = CornerRadius {
+            nw: if index == 0 { 5 } else { 0 },
+            sw: if index == 0 { 5 } else { 0 },
+            ne: if last { 5 } else { 0 },
+            se: if last { 5 } else { 0 },
+        };
+        painter.rect_filled(segment, corners, part_color(*part, palette));
+        if !last {
+            painter.vline(right, rect.y_range(), Stroke::new(1.5, palette.glass_surface));
+        }
+        if response.hover_pos().is_some_and(|pos| segment.contains(pos)) {
+            hovered = Some((*part, *slice));
+        }
+        left = right;
+    }
+    if let Some((part, slice)) = hovered {
+        response.on_hover_text_at_pointer(format!("{} · {}", part_label(part), size_label(slice.bytes)));
+    }
+}
+
+fn part_row(ui: &mut Ui, part: Part, slice: Slice, total: u64, palette: &Palette) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(40.0);
+        widgets::dot(ui, part_color(part, palette), 4.5);
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.add_space(5.0);
+            ui.label(
+                RichText::new(part_label(part))
+                    .font(theme::regular(13.5))
+                    .color(palette.text),
+            );
+            ui.label(
+                RichText::new(part_detail(part, slice))
+                    .font(theme::regular(11.5))
+                    .color(palette.text_secondary),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let share = if total == 0 {
+                0.0
+            } else {
+                slice.bytes as f64 * 100.0 / total as f64
+            };
+            let share = if slice.bytes > 0 && share < 0.5 {
+                "<1%".to_string()
+            } else {
+                format!("{share:.0}%")
+            };
+            ui.add_sized(
+                vec2(44.0, 18.0),
+                egui::Label::new(
+                    RichText::new(share)
+                        .font(theme::mono(11.5))
+                        .color(palette.text_secondary),
+                ),
+            );
+            ui.label(
+                RichText::new(size_label(slice.bytes))
+                    .font(theme::mono_medium(12.5))
+                    .color(palette.text),
+            );
+        });
+    });
+}
+
+fn request_disk_usage(app: &mut App, ctx: &egui::Context) {
+    let vault = app.vault.as_ref().map(|vault| Slice {
+        bytes: vault.files.values().map(|f| f.size).sum(),
+        items: vault.files.len() as u64,
+    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let recordings = sooth_recordings::root();
+        let imported_audio = sooth_recordings::list()
+            .iter()
+            .flat_map(|session| session.audio_paths())
+            .filter(|path| !path.starts_with(&recordings))
+            .collect();
+        let usage = storage::measure(&storage::Locations {
+            data_dir: crate::settings::data_dir(),
+            recordings,
+            cache: crate::settings::cache_dir(),
+            vault,
+            imported_audio,
+        });
+        let _ = sender.send(usage);
+        ctx.request_repaint();
+    });
+    app.settings_ui.disk_loading = Some(receiver);
+    app.settings_ui.disk_requested = Some(std::time::Instant::now());
+}
+
+fn disk_usage(app: &mut App, ui: &mut Ui) {
+    if let Some(usage) = app.settings_ui.disk_loading.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        app.settings_ui.disk = Some(usage);
+        app.settings_ui.disk_loading = None;
+    }
+    let stale = app
+        .settings_ui
+        .disk_requested
+        .is_none_or(|at| at.elapsed() >= DISK_REFRESH);
+    if stale && app.settings_ui.disk_loading.is_none() {
+        request_disk_usage(app, ui.ctx());
+    }
+    widgets::section_title(ui, "Uso de disco");
+    let palette = Palette::of(ui.ctx());
+    let mut refresh = false;
+    group(ui, |ui| {
+        let Some(usage) = app.settings_ui.disk.clone() else {
+            row(ui, "Calculando…", "", |ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+            });
+            return;
+        };
+        let total = usage.total();
+        let detail = match usage.free {
+            Some(free) => format!(
+                "Tudo o que o sooth guarda neste computador, com o cofre · {} livres no disco",
+                size_label(free)
+            ),
+            None => "Tudo o que o sooth guarda neste computador, com o cofre".into(),
+        };
+        row(ui, &format!("{} no total", size_label(total)), &detail, |ui| {
+            if widgets::icon_button(ui, icons::ARROW_CLOCKWISE, "Atualizar").clicked() {
+                refresh = true;
+            }
+            if widgets::Button::new("Abrir pasta")
+                .icon(icons::FOLDER_OPEN)
+                .small()
+                .show(ui)
+                .clicked()
+            {
+                crate::media::open_external(&crate::settings::data_dir());
+            }
+            if app.settings_ui.disk_loading.is_some() {
+                ui.add(egui::Spinner::new().size(14.0));
+            }
+        });
+        ui.add_space(4.0);
+        usage_bar(ui, &usage, &palette);
+        ui.add_space(8.0);
+        for (part, slice) in visible_parts(&usage) {
+            widgets::separator(ui);
+            part_row(ui, part, slice, total, &palette);
+        }
+    });
+    if refresh && app.settings_ui.disk_loading.is_none() {
+        request_disk_usage(app, ui.ctx());
     }
 }
 
