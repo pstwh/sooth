@@ -6,7 +6,7 @@ pub mod search;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use regex::Regex;
@@ -105,7 +105,25 @@ pub struct Vault {
     by_name: HashMap<String, Vec<String>>,
     backlinks: HashMap<String, Vec<Backlink>>,
     pub unresolved: BTreeMap<String, Vec<String>>,
+    outgoing: HashMap<String, Outgoing>,
+    memo: Mutex<Memo>,
     pub generation: u64,
+}
+
+type Mentions = Vec<(String, usize, String)>;
+
+#[derive(Default)]
+struct Memo {
+    generation: u64,
+    open_tasks: Option<Arc<Vec<Task>>>,
+    all_tasks: Option<Arc<Vec<Task>>>,
+    mentions: Option<(String, usize, Arc<Mentions>)>,
+}
+
+#[derive(Default)]
+struct Outgoing {
+    targets: Vec<String>,
+    missing: Vec<String>,
 }
 
 pub fn to_rel(root: &Path, path: &Path) -> Option<String> {
@@ -158,6 +176,17 @@ pub fn normalize(rel: &str) -> String {
     parts.join("/")
 }
 
+enum Change {
+    None,
+    Content(String),
+    Touched,
+    Structure,
+}
+
+fn sort_backlinks(list: &mut [Backlink]) {
+    list.sort_by(|a, b| a.source.cmp(&b.source).then(a.link.line.cmp(&b.link.line)));
+}
+
 fn name_key(rel: &str) -> String {
     stem_of(rel).to_lowercase()
 }
@@ -184,36 +213,42 @@ fn entry_for(path: &Path) -> Option<FileEntry> {
     })
 }
 
-pub fn scan(root: &Path) -> ScanResult {
-    let mut files = BTreeMap::new();
-    let mut folders = BTreeSet::new();
-    let mut notes = HashMap::new();
-    let walker = walkdir::WalkDir::new(root)
+fn scan_with(root: &Path, dir: &Path, mut reuse: impl FnMut(&str, &FileEntry) -> Option<Note>) -> ScanResult {
+    let mut result = ScanResult {
+        files: BTreeMap::new(),
+        folders: BTreeSet::new(),
+        notes: HashMap::new(),
+    };
+    let walker = walkdir::WalkDir::new(dir)
         .follow_links(true)
         .into_iter()
         .filter_entry(|entry| entry.depth() == 0 || !entry.file_name().to_string_lossy().starts_with('.'));
     for entry in walker.flatten() {
-        if entry.depth() == 0 {
-            continue;
-        }
         let Some(rel) = to_rel(root, entry.path()) else {
             continue;
         };
+        if rel.is_empty() {
+            continue;
+        }
         if entry.file_type().is_dir() {
-            folders.insert(rel);
+            result.folders.insert(rel);
             continue;
         }
         let Some(file) = entry_for(entry.path()) else {
             continue;
         };
         if file.kind == FileKind::Note
-            && let Some(note) = read_note(entry.path())
+            && let Some(note) = reuse(&rel, &file).or_else(|| read_note(entry.path()))
         {
-            notes.insert(rel.clone(), note);
+            result.notes.insert(rel.clone(), note);
         }
-        files.insert(rel, file);
+        result.files.insert(rel, file);
     }
-    ScanResult { files, folders, notes }
+    result
+}
+
+pub fn scan(root: &Path) -> ScanResult {
+    scan_with(root, root, |_, _| None)
 }
 
 impl Vault {
@@ -229,6 +264,8 @@ impl Vault {
             by_name: HashMap::new(),
             backlinks: HashMap::new(),
             unresolved: BTreeMap::new(),
+            outgoing: HashMap::new(),
+            memo: Mutex::default(),
             generation: 0,
         }
     }
@@ -245,6 +282,37 @@ impl Vault {
         self.folders = result.folders;
         self.notes = result.notes;
         self.rebuild();
+    }
+
+    pub fn rescan(&mut self) -> bool {
+        self.reload_config();
+        let mut previous = std::mem::take(&mut self.notes);
+        let old_files = &self.files;
+        let mut reread = Vec::new();
+        let result = scan_with(&self.root, &self.root, |rel, entry| {
+            let same = old_files
+                .get(rel)
+                .is_some_and(|old| old.modified == entry.modified && old.size == entry.size);
+            let kept = if same { previous.remove(rel) } else { None };
+            if kept.is_none() {
+                reread.push(rel.to_string());
+            }
+            kept
+        });
+        let moved = result.folders != self.folders
+            || result.files.len() != self.files.len()
+            || result.files.keys().ne(self.files.keys());
+        self.files = result.files;
+        self.folders = result.folders;
+        self.notes = result.notes;
+        if moved || self.relink_is_slower(reread.len()) {
+            self.rebuild();
+        } else {
+            for rel in &reread {
+                self.relink(rel);
+            }
+        }
+        moved || !reread.is_empty()
     }
 
     pub fn reload_config(&mut self) {
@@ -299,17 +367,27 @@ impl Vault {
     fn rebuild_links(&mut self) {
         let mut backlinks: HashMap<String, Vec<Backlink>> = HashMap::new();
         let mut unresolved: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut outgoing: HashMap<String, Outgoing> = HashMap::new();
         for (source, note) in &self.notes {
+            let out = outgoing.entry(source.clone()).or_default();
             for link in &note.meta.links {
                 if link.target.is_empty() {
                     continue;
                 }
                 match self.resolve(&link.target, source) {
-                    Some(target) => backlinks.entry(target).or_default().push(Backlink {
-                        source: source.clone(),
-                        link: link.clone(),
-                    }),
+                    Some(target) => {
+                        if !out.targets.contains(&target) {
+                            out.targets.push(target.clone());
+                        }
+                        backlinks.entry(target).or_default().push(Backlink {
+                            source: source.clone(),
+                            link: link.clone(),
+                        });
+                    }
                     None => {
+                        if !out.missing.contains(&link.target) {
+                            out.missing.push(link.target.clone());
+                        }
                         let sources = unresolved.entry(link.target.clone()).or_default();
                         if !sources.contains(source) {
                             sources.push(source.clone());
@@ -319,10 +397,80 @@ impl Vault {
             }
         }
         for list in backlinks.values_mut() {
-            list.sort_by(|a, b| a.source.cmp(&b.source).then(a.link.line.cmp(&b.link.line)));
+            sort_backlinks(list);
         }
         self.backlinks = backlinks;
         self.unresolved = unresolved;
+        self.outgoing = outgoing;
+        self.generation += 1;
+    }
+
+    fn relink_is_slower(&self, changed: usize) -> bool {
+        changed * 4 > self.notes.len().max(64)
+    }
+
+    fn relink(&mut self, source: &str) {
+        if let Some(old) = self.outgoing.remove(source) {
+            for target in old.targets {
+                if let Some(list) = self.backlinks.get_mut(&target) {
+                    list.retain(|b| b.source != source);
+                    if list.is_empty() {
+                        self.backlinks.remove(&target);
+                    }
+                }
+            }
+            for missing in old.missing {
+                if let Some(list) = self.unresolved.get_mut(&missing) {
+                    list.retain(|s| s != source);
+                    if list.is_empty() {
+                        self.unresolved.remove(&missing);
+                    }
+                }
+            }
+        }
+        let resolved: Vec<(Link, Option<String>)> = self
+            .notes
+            .get(source)
+            .map(|note| {
+                note.meta
+                    .links
+                    .iter()
+                    .filter(|link| !link.target.is_empty())
+                    .map(|link| (link.clone(), self.resolve(&link.target, source)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if self.notes.contains_key(source) {
+            let mut out = Outgoing::default();
+            for (link, target) in resolved {
+                match target {
+                    Some(target) => {
+                        if !out.targets.contains(&target) {
+                            out.targets.push(target.clone());
+                        }
+                        self.backlinks.entry(target).or_default().push(Backlink {
+                            source: source.to_string(),
+                            link,
+                        });
+                    }
+                    None => {
+                        if !out.missing.contains(&link.target) {
+                            out.missing.push(link.target.clone());
+                        }
+                        let sources = self.unresolved.entry(link.target).or_default();
+                        if !sources.iter().any(|s| s == source) {
+                            sources.push(source.to_string());
+                        }
+                    }
+                }
+            }
+            for target in &out.targets {
+                if let Some(list) = self.backlinks.get_mut(target) {
+                    sort_backlinks(list);
+                }
+            }
+            self.outgoing.insert(source.to_string(), out);
+        }
         self.generation += 1;
     }
 
@@ -392,7 +540,30 @@ impl Vault {
             .collect()
     }
 
-    pub fn unlinked_mentions(&self, rel: &str, limit: usize) -> Vec<(String, usize, String)> {
+    fn memo(&self) -> std::sync::MutexGuard<'_, Memo> {
+        let mut memo = self.memo.lock().unwrap_or_else(|e| e.into_inner());
+        if memo.generation != self.generation {
+            *memo = Memo {
+                generation: self.generation,
+                ..Default::default()
+            };
+        }
+        memo
+    }
+
+    pub fn unlinked_mentions(&self, rel: &str, limit: usize) -> Arc<Mentions> {
+        if let Some((cached_rel, cached_limit, mentions)) = &self.memo().mentions
+            && cached_rel == rel
+            && *cached_limit == limit
+        {
+            return mentions.clone();
+        }
+        let mentions = Arc::new(self.find_unlinked_mentions(rel, limit));
+        self.memo().mentions = Some((rel.to_string(), limit, mentions.clone()));
+        mentions
+    }
+
+    fn find_unlinked_mentions(&self, rel: &str, limit: usize) -> Mentions {
         let mut names = vec![stem_of(rel).to_string()];
         if let Some(note) = self.notes.get(rel) {
             names.extend(note.meta.aliases.iter().cloned());
@@ -610,27 +781,63 @@ impl Vault {
     }
 
     pub fn refresh(&mut self, rel: &str) -> bool {
+        self.refresh_many(&[rel.to_string()])[0]
+    }
+
+    pub fn refresh_many(&mut self, rels: &[String]) -> Vec<bool> {
+        let changes: Vec<Change> = rels.iter().map(|rel| self.refresh_entry(rel)).collect();
+        if changes.iter().any(|c| matches!(c, Change::Structure)) {
+            self.rebuild();
+        } else {
+            let notes: Vec<&String> = changes
+                .iter()
+                .filter_map(|c| match c {
+                    Change::Content(rel) => Some(rel),
+                    _ => None,
+                })
+                .collect();
+            if self.relink_is_slower(notes.len()) {
+                self.rebuild_links();
+            } else if notes.is_empty() {
+                if changes.iter().any(|c| matches!(c, Change::Touched)) {
+                    self.generation += 1;
+                }
+            } else {
+                for rel in notes {
+                    self.relink(rel);
+                }
+            }
+        }
+        changes.iter().map(|c| !matches!(c, Change::None)).collect()
+    }
+
+    fn refresh_entry(&mut self, rel: &str) -> Change {
         if is_hidden(rel) {
-            return false;
+            return Change::None;
         }
         let path = self.abs(rel);
         if path.is_dir() {
             let mut changed = self.folders.insert(rel.to_string());
-            let result = scan_subtree(&self.root, &path);
+            let mut result = scan_subtree(&self.root, &path);
             for folder in result.folders {
                 changed |= self.folders.insert(folder);
             }
             for (file, entry) in result.files {
+                let same = self
+                    .files
+                    .get(&file)
+                    .is_some_and(|old| old.modified == entry.modified && old.size == entry.size)
+                    && (entry.kind != FileKind::Note || self.notes.contains_key(&file));
+                if same {
+                    continue;
+                }
+                if let Some(note) = result.notes.remove(&file) {
+                    self.notes.insert(file.clone(), note);
+                }
                 self.files.insert(file, entry);
                 changed = true;
             }
-            for (file, note) in result.notes {
-                self.notes.insert(file, note);
-            }
-            if changed {
-                self.rebuild();
-            }
-            return changed;
+            return if changed { Change::Structure } else { Change::None };
         }
         match entry_for(&path) {
             Some(entry) => {
@@ -640,10 +847,11 @@ impl Vault {
                     .is_some_and(|old| old.modified == entry.modified && old.size == entry.size)
                     && (entry.kind != FileKind::Note || self.notes.contains_key(rel));
                 if unchanged {
-                    return false;
+                    return Change::None;
                 }
                 let is_new = !self.files.contains_key(rel);
-                if entry.kind == FileKind::Note {
+                let is_note = entry.kind == FileKind::Note;
+                if is_note {
                     match read_note(&path) {
                         Some(note) => {
                             self.notes.insert(rel.to_string(), note);
@@ -660,23 +868,34 @@ impl Vault {
                     folder = parent_of(&folder).to_string();
                 }
                 if is_new {
-                    self.rebuild();
+                    Change::Structure
+                } else if is_note {
+                    Change::Content(rel.to_string())
                 } else {
-                    self.rebuild_links();
+                    Change::Touched
                 }
-                true
             }
-            None => self.forget(rel),
+            None => {
+                if self.forget_entry(rel) {
+                    Change::Structure
+                } else {
+                    Change::None
+                }
+            }
         }
     }
 
-    pub fn forget(&mut self, rel: &str) -> bool {
+    fn forget_entry(&mut self, rel: &str) -> bool {
         let prefix = format!("{rel}/");
         let before = self.files.len() + self.folders.len();
         self.files.retain(|k, _| k != rel && !k.starts_with(&prefix));
         self.folders.retain(|k| k != rel && !k.starts_with(&prefix));
         self.notes.retain(|k, _| k != rel && !k.starts_with(&prefix));
-        let changed = before != self.files.len() + self.folders.len();
+        before != self.files.len() + self.folders.len()
+    }
+
+    pub fn forget(&mut self, rel: &str) -> bool {
+        let changed = self.forget_entry(rel);
         if changed {
             self.rebuild();
         }
@@ -690,7 +909,7 @@ impl Vault {
             }
             note.content = content.to_string();
             note.meta = parse::parse_note(content);
-            self.rebuild_links();
+            self.relink(rel);
         }
     }
 
@@ -908,7 +1127,29 @@ impl Vault {
         keys
     }
 
-    pub fn tasks(&self, include_done: bool) -> Vec<Task> {
+    pub fn tasks(&self, include_done: bool) -> Arc<Vec<Task>> {
+        let cached = {
+            let memo = self.memo();
+            if include_done {
+                memo.all_tasks.clone()
+            } else {
+                memo.open_tasks.clone()
+            }
+        };
+        if let Some(tasks) = cached {
+            return tasks;
+        }
+        let tasks = Arc::new(self.find_tasks(include_done));
+        let mut memo = self.memo();
+        if include_done {
+            memo.all_tasks = Some(tasks.clone());
+        } else {
+            memo.open_tasks = Some(tasks.clone());
+        }
+        tasks
+    }
+
+    fn find_tasks(&self, include_done: bool) -> Vec<Task> {
         let mut out = Vec::new();
         for path in self.notes_sorted() {
             let note = &self.notes[path];
@@ -958,36 +1199,7 @@ fn remap(key: &str, from: &str, to: &str, prefix: &str) -> String {
 }
 
 fn scan_subtree(root: &Path, dir: &Path) -> ScanResult {
-    let mut result = ScanResult {
-        files: BTreeMap::new(),
-        folders: BTreeSet::new(),
-        notes: HashMap::new(),
-    };
-    let walker = walkdir::WalkDir::new(dir)
-        .follow_links(true)
-        .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || !entry.file_name().to_string_lossy().starts_with('.'));
-    for entry in walker.flatten() {
-        let Some(rel) = to_rel(root, entry.path()) else {
-            continue;
-        };
-        if rel.is_empty() {
-            continue;
-        }
-        if entry.file_type().is_dir() {
-            result.folders.insert(rel);
-            continue;
-        }
-        if let Some(file) = entry_for(entry.path()) {
-            if file.kind == FileKind::Note
-                && let Some(note) = read_note(entry.path())
-            {
-                result.notes.insert(rel.clone(), note);
-            }
-            result.files.insert(rel, file);
-        }
-    }
-    result
+    scan_with(root, dir, |_, _| None)
 }
 
 fn contains_word(haystack: &str, needle: &str) -> bool {
@@ -1065,6 +1277,111 @@ mod tests {
         }
         let vault = Vault::open(root.clone());
         (root, vault)
+    }
+
+    fn link_snapshot(vault: &Vault) -> (Vec<String>, Vec<String>) {
+        let mut backlinks: Vec<String> = vault
+            .backlinks
+            .iter()
+            .map(|(target, list)| {
+                format!(
+                    "{target} <- {:?}",
+                    list.iter()
+                        .map(|b| (&b.source, b.link.line, &b.link.target))
+                        .collect::<Vec<_>>()
+                )
+            })
+            .collect();
+        backlinks.sort();
+        let unresolved = vault
+            .unresolved
+            .iter()
+            .map(|(target, sources)| {
+                let mut sources = sources.clone();
+                sources.sort();
+                format!("{target} <- {sources:?}")
+            })
+            .collect();
+        (backlinks, unresolved)
+    }
+
+    #[test]
+    fn incremental_relink_matches_a_full_rebuild() {
+        let (root, mut vault) = temp_vault(&[
+            ("A.md", "[[B]] [[Missing]]\n[[C]]"),
+            ("B.md", "[[A]] [[C]] [[C]]"),
+            ("C.md", "nothing"),
+            ("sub/D.md", "[[../A]] [[Other missing]]"),
+        ]);
+        let edits = [
+            ("A.md", "[[C]]\n[[B]]\n[[New missing]]"),
+            ("C.md", "[[A]] [[sub/D]] [[Missing]]"),
+            ("B.md", "no links anymore"),
+            ("sub/D.md", "[[B]] [[B]] [[New missing]] [[A#Head]]"),
+            ("A.md", ""),
+        ];
+        for (rel, content) in edits {
+            vault.update_note_content(rel, content);
+            let incremental = link_snapshot(&vault);
+            vault.rebuild_links();
+            assert_eq!(incremental, link_snapshot(&vault), "after editing {rel}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn batch_refresh_matches_a_full_rebuild() {
+        let (root, mut vault) = temp_vault(&[
+            ("batch/A.md", "[[B]] [[Gone]]"),
+            ("batch/B.md", "[[A]]"),
+            ("batch/C.md", "[[A]] [[B]]"),
+        ]);
+        std::fs::write(root.join("batch/A.md"), "[[C]] [[New]]").unwrap();
+        std::fs::write(root.join("batch/New.md"), "[[A]]").unwrap();
+        std::fs::remove_file(root.join("batch/B.md")).unwrap();
+        let rels: Vec<String> = ["batch/A.md", "batch/New.md", "batch/B.md", "batch/C.md"]
+            .iter()
+            .map(|r| r.to_string())
+            .collect();
+        let changed = vault.refresh_many(&rels);
+        assert_eq!(changed, vec![true, true, true, false]);
+        assert!(vault.notes.contains_key("batch/New.md"));
+        assert!(!vault.files.contains_key("batch/B.md"));
+        let batch = link_snapshot(&vault);
+        vault.rebuild();
+        assert_eq!(batch, link_snapshot(&vault));
+        std::fs::write(root.join("batch/C.md"), "[[New]] only").unwrap();
+        assert_eq!(vault.refresh_many(&["batch/C.md".to_string()]), vec![true]);
+        let incremental = link_snapshot(&vault);
+        vault.rebuild();
+        assert_eq!(incremental, link_snapshot(&vault));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rescan_rereads_only_what_changed() {
+        let (root, mut vault) = temp_vault(&[
+            ("A.md", "link [[B]]"),
+            ("B.md", "# B"),
+            ("C.md", "keep"),
+            ("rescan-dir/D.md", "x"),
+        ]);
+        assert!(!vault.rescan());
+        let before = vault.generation;
+        std::fs::write(root.join("A.md"), "link [[C]] and more").unwrap();
+        std::fs::write(root.join("E.md"), "new [[B]]").unwrap();
+        std::fs::remove_dir_all(root.join("rescan-dir")).unwrap();
+        assert!(vault.rescan());
+        assert!(vault.generation > before);
+        assert_eq!(vault.notes["A.md"].content, "link [[C]] and more");
+        assert!(vault.notes.contains_key("E.md"));
+        assert!(!vault.files.contains_key("rescan-dir/D.md"));
+        assert!(!vault.folders.contains("rescan-dir"));
+        assert_eq!(vault.backlinks_of("C.md")[0].source, "A.md");
+        assert_eq!(vault.backlinks_of("B.md")[0].source, "E.md");
+        assert_eq!(vault.notes["C.md"].content, "keep");
+        assert!(!vault.rescan());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

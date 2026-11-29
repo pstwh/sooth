@@ -8,6 +8,19 @@ use crate::app::App;
 use crate::views::dialogs::Dialog;
 
 fn obsidian_vaults() -> Vec<PathBuf> {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+    let mut cached = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, vaults)) = cached.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(5)
+    {
+        return vaults.clone();
+    }
+    let vaults = read_obsidian_vaults();
+    *cached = Some((std::time::Instant::now(), vaults.clone()));
+    vaults
+}
+
+fn read_obsidian_vaults() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(home) = std::env::var_os("HOME") {
         candidates.push(PathBuf::from(&home).join(".config/obsidian/obsidian.json"));

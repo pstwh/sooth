@@ -495,7 +495,7 @@ impl Brain {
 
     fn fresh(&mut self) -> &mut Vault {
         if self.scanned.elapsed() > RESCAN_AFTER {
-            self.vault = Vault::open(self.root.clone());
+            self.vault.rescan();
             self.scanned = Instant::now();
         }
         &mut self.vault

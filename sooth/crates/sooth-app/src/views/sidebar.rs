@@ -1182,7 +1182,9 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                     let text = if status.local_starting {
                         "Subindo o modelo local…".to_string()
                     } else if let Some(id) = sooth_recordings::id_from_url(current) {
-                        let when = sooth_recordings::load(&id)
+                        let when = app
+                            .media
+                            .session(&id)
                             .and_then(|s| s.started())
                             .map(|d| d.format("%d/%m %H:%M").to_string())
                             .unwrap_or(id);

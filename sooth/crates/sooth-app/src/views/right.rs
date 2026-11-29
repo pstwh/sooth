@@ -157,12 +157,13 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
                             .color(palette.text_tertiary),
                     );
                 }
-                for (source, line, text) in mentions {
-                    source_card(ui, &palette, &source, &mut actions, |ui, actions| {
+                for (source, line, text) in mentions.iter() {
+                    let line = *line;
+                    source_card(ui, &palette, source, &mut actions, |ui, actions| {
                         let response = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(&text)
+                                    RichText::new(text)
                                         .font(theme::regular(12.0))
                                         .color(palette.text_secondary),
                                 )
@@ -328,6 +329,11 @@ fn link_row(ui: &mut Ui, palette: &Palette, icon: &str, label: &str, dim: bool, 
     }
 }
 
+type Headings = Vec<sooth_vault::parse::Heading>;
+
+static OUTLINES: crate::memo::SharedCache<Headings> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(crate::memo::TextCache::new(8)));
+
 fn outline(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let Some(path) = app.active_path() else {
@@ -335,7 +341,11 @@ fn outline(app: &mut App, ui: &mut Ui) {
         return;
     };
     let headings = match app.tabs.get(app.active).map(|t| &t.kind) {
-        Some(TabKind::Note(note)) => sooth_vault::parse::parse_note(&note.text).headings,
+        Some(TabKind::Note(note)) => crate::memo::cached(&OUTLINES, crate::memo::key_of(&note.text), || {
+            sooth_vault::parse::parse_note(&note.text).headings
+        })
+        .as_ref()
+        .clone(),
         _ => app
             .vault
             .as_ref()

@@ -22,6 +22,7 @@ pub struct PaletteState {
     pub query: String,
     pub selected: usize,
     pub focus: bool,
+    cache: Option<(Mode, String, u64, std::sync::Arc<Vec<Item>>)>,
 }
 
 #[derive(Clone)]
@@ -51,6 +52,7 @@ impl PaletteState {
             query: String::new(),
             selected: 0,
             focus: true,
+            cache: None,
         }
     }
 
@@ -69,6 +71,23 @@ impl PaletteState {
     pub fn move_file(path: String) -> Self {
         Self::new(Mode::Move(path))
     }
+}
+
+fn cached_items(app: &App, state: &mut PaletteState) -> std::sync::Arc<Vec<Item>> {
+    if state.mode == Mode::Commands {
+        return std::sync::Arc::new(items(app, state));
+    }
+    let generation = app.vault.as_ref().map(|v| v.generation).unwrap_or(0);
+    if let Some((mode, query, cached_generation, list)) = &state.cache
+        && *mode == state.mode
+        && *query == state.query
+        && *cached_generation == generation
+    {
+        return list.clone();
+    }
+    let list = std::sync::Arc::new(items(app, state));
+    state.cache = Some((state.mode.clone(), state.query.clone(), generation, list.clone()));
+    list
 }
 
 fn items(app: &App, state: &PaletteState) -> Vec<Item> {
@@ -260,7 +279,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let palette = Palette::of(ctx);
-    let list = items(app, &state);
+    let list = cached_items(app, &mut state);
     if state.selected >= list.len() {
         state.selected = list.len().saturating_sub(1);
     }

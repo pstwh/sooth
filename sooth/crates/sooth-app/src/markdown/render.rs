@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Color32, CursorIcon, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -9,6 +9,7 @@ use sooth_api::{EmbedRequest, icons, widgets};
 use sooth_vault::{FileKind, Vault, parse};
 
 use crate::media::Media;
+use crate::memo::{TextCache, cached, key_of};
 use crate::plugins::{self, HostAction, PluginManager};
 
 pub struct Env<'a> {
@@ -424,6 +425,16 @@ fn mask_comments(text: &str) -> String {
         }
     }
     out
+}
+
+static BLOCKS: LazyLock<Mutex<TextCache<Vec<Block>>>> = LazyLock::new(|| Mutex::new(TextCache::new(256)));
+static QUERIES: LazyLock<Mutex<TextCache<Vec<sooth_vault::search::SearchHit>>>> =
+    LazyLock::new(|| Mutex::new(TextCache::new(32)));
+static FRONTMATTER: LazyLock<Mutex<TextCache<Option<serde_json::Value>>>> =
+    LazyLock::new(|| Mutex::new(TextCache::new(64)));
+
+fn build_cached(text: &str, line_offset: usize) -> Arc<Vec<Block>> {
+    cached(&BLOCKS, key_of((text, line_offset)), || build(text, line_offset))
 }
 
 fn build(text: &str, line_offset: usize) -> Vec<Block> {
@@ -974,7 +985,11 @@ fn hover_preview(response: &egui::Response, target: &str, subpath: &str, env: &m
 
 fn query_block(ui: &mut Ui, query: &str, env: &mut Env<'_>) {
     let palette = Palette::of(ui.ctx());
-    let hits = env.vault.search(query.trim(), 50);
+    let hits = cached(
+        &QUERIES,
+        key_of((query.trim(), env.vault.generation, &env.vault.root)),
+        || env.vault.search(query.trim(), 50),
+    );
     Frame::new()
         .fill(palette.well)
         .corner_radius(10)
@@ -992,7 +1007,7 @@ fn query_block(ui: &mut Ui, query: &str, env: &mut Env<'_>) {
                 .color(palette.text_tertiary),
             );
             ui.add_space(4.0);
-            for hit in hits {
+            for hit in hits.iter() {
                 let response = ui
                     .add(
                         egui::Label::new(
@@ -1124,9 +1139,9 @@ pub fn render(ui: &mut Ui, text: &str, env: &mut Env<'_>, line_offset: usize) {
         }
         None => (text, 0),
     };
-    let blocks = build(body, line_offset + offset);
+    let blocks = build_cached(body, line_offset + offset);
     let mut footnotes = Vec::new();
-    for block in &blocks {
+    for block in blocks.iter() {
         if let Block::Footnote { .. } = block {
             footnotes.push(block.clone());
             continue;
@@ -1162,7 +1177,8 @@ pub fn render(ui: &mut Ui, text: &str, env: &mut Env<'_>, line_offset: usize) {
 
 fn properties(ui: &mut Ui, yaml: &str, env: &mut Env<'_>) {
     let palette = Palette::of(ui.ctx());
-    let Some(serde_json::Value::Object(map)) = parse::parse_frontmatter(yaml) else {
+    let parsed = cached(&FRONTMATTER, key_of(yaml), || parse::parse_frontmatter(yaml));
+    let Some(serde_json::Value::Object(map)) = parsed.as_ref() else {
         return;
     };
     if map.is_empty() {
@@ -1199,7 +1215,7 @@ fn properties(ui: &mut Ui, yaml: &str, env: &mut Env<'_>) {
                 return;
             }
             ui.add_space(4.0);
-            for (key, value) in &map {
+            for (key, value) in map {
                 ui.horizontal_wrapped(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(130.0, 20.0), Sense::hover());
                     ui.painter().text(

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::Vault;
 use crate::parse::{LineKind, LineScanner};
 
@@ -89,15 +91,22 @@ fn find_all(haystack: &str, needle: &str) -> Vec<(usize, usize)> {
 }
 
 fn lowercase_preserving(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            let mut lower = c.to_lowercase();
-            match (lower.next(), lower.next()) {
-                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
-                _ => c,
-            }
-        })
-        .collect()
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+            continue;
+        }
+        let mut lower = c.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(l), None) if l.len_utf8() == c.len_utf8() => out.push(l),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 impl Vault {
@@ -111,91 +120,27 @@ impl Vault {
         } else {
             query.terms.iter().map(|t| lowercase_preserving(t)).collect()
         };
-        let mut hits = Vec::new();
-        for path in self.notes_sorted() {
-            let note = &self.notes[path];
-            let lower_path = path.to_lowercase();
-            let name = crate::stem_of(path).to_lowercase();
-            if !query.paths.iter().all(|p| lower_path.contains(p.as_str())) {
-                continue;
-            }
-            if !query.files.iter().all(|f| name.contains(f.as_str())) {
-                continue;
-            }
-            if !query.tags.is_empty() {
-                let note_tags: Vec<String> = note.meta.tags.iter().map(|t| t.name.to_lowercase()).collect();
-                let all = query.tags.iter().all(|wanted| {
-                    note_tags
-                        .iter()
-                        .any(|t| t == wanted || t.starts_with(&format!("{wanted}/")))
-                });
-                if !all {
-                    continue;
-                }
-            }
-            let haystack = if query.case_sensitive {
-                note.content.clone()
-            } else {
-                lowercase_preserving(&note.content)
-            };
-            if query.excluded.iter().any(|e| haystack.contains(e.as_str())) {
-                continue;
-            }
-            let name_match = !terms.is_empty() && terms.iter().all(|t| name.contains(&t.to_lowercase()));
-            let content_match = terms
-                .iter()
-                .all(|t| haystack.contains(t.as_str()) || name.contains(&t.to_lowercase()));
-            if !content_match {
-                continue;
-            }
-            let mut lines = Vec::new();
-            let mut total = 0;
-            if !terms.is_empty() {
-                for (line_no, line, kind) in LineScanner::new(&note.content, 0) {
-                    let _ = matches!(kind, LineKind::Text);
-                    let compare = if query.case_sensitive {
-                        line.to_string()
-                    } else {
-                        lowercase_preserving(line)
-                    };
-                    let mut ranges = Vec::new();
-                    for term in &terms {
-                        ranges.extend(find_all(&compare, term));
-                    }
-                    if ranges.is_empty() {
-                        continue;
-                    }
-                    ranges.sort();
-                    total += ranges.len();
-                    if lines.len() < 6 {
-                        lines.push(LineMatch {
-                            line: line_no,
-                            text: line.to_string(),
-                            ranges,
-                        });
-                    }
-                }
-            } else if let Some(tag_line) = note
-                .meta
-                .tags
-                .iter()
-                .find(|t| query.tags.iter().any(|q| t.name.to_lowercase().starts_with(q.as_str())))
-            {
-                let text = note.content.lines().nth(tag_line.line).unwrap_or_default().to_string();
-                total = 1;
-                lines.push(LineMatch {
-                    line: tag_line.line,
-                    text,
-                    ranges: Vec::new(),
-                });
-            }
-            hits.push(SearchHit {
-                path: path.clone(),
-                name_match,
-                lines,
-                total,
-            });
-        }
+        let name_terms: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
+        let paths = self.notes_sorted();
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
+        let chunk = paths.len().div_ceil(workers).max(256);
+        let mut hits: Vec<SearchHit> = std::thread::scope(|scope| {
+            let handles: Vec<_> = paths
+                .chunks(chunk)
+                .map(|part| {
+                    let (query, terms, name_terms) = (&query, &terms, &name_terms);
+                    scope.spawn(move || {
+                        part.iter()
+                            .filter_map(|path| self.match_note(path, query, terms, name_terms))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        });
         hits.sort_by(|a, b| {
             b.name_match
                 .cmp(&a.name_match)
@@ -204,6 +149,89 @@ impl Vault {
         });
         hits.truncate(limit);
         hits
+    }
+
+    fn match_note(&self, path: &str, query: &Query, terms: &[String], name_terms: &[String]) -> Option<SearchHit> {
+        let note = &self.notes[path];
+        let lower_path = path.to_lowercase();
+        let name = crate::stem_of(path).to_lowercase();
+        if !query.paths.iter().all(|p| lower_path.contains(p.as_str())) {
+            return None;
+        }
+        if !query.files.iter().all(|f| name.contains(f.as_str())) {
+            return None;
+        }
+        if !query.tags.is_empty() {
+            let note_tags: Vec<String> = note.meta.tags.iter().map(|t| t.name.to_lowercase()).collect();
+            let all = query.tags.iter().all(|wanted| {
+                note_tags
+                    .iter()
+                    .any(|t| t == wanted || t.starts_with(&format!("{wanted}/")))
+            });
+            if !all {
+                return None;
+            }
+        }
+        let haystack: Cow<str> = if query.case_sensitive {
+            Cow::Borrowed(&note.content)
+        } else {
+            Cow::Owned(lowercase_preserving(&note.content))
+        };
+        if query.excluded.iter().any(|e| haystack.contains(e.as_str())) {
+            return None;
+        }
+        let name_match = !terms.is_empty() && name_terms.iter().all(|t| name.contains(t.as_str()));
+        let content_match = terms
+            .iter()
+            .zip(name_terms)
+            .all(|(t, n)| haystack.contains(t.as_str()) || name.contains(n.as_str()));
+        if !content_match {
+            return None;
+        }
+        let mut lines = Vec::new();
+        let mut total = 0;
+        if !terms.is_empty() {
+            for (line_no, line, kind) in LineScanner::new(&note.content, 0) {
+                let _ = matches!(kind, LineKind::Text);
+                let offset = line.as_ptr() as usize - note.content.as_ptr() as usize;
+                let compare = &haystack[offset..offset + line.len()];
+                let mut ranges = Vec::new();
+                for term in terms {
+                    ranges.extend(find_all(compare, term));
+                }
+                if ranges.is_empty() {
+                    continue;
+                }
+                ranges.sort();
+                total += ranges.len();
+                if lines.len() < 6 {
+                    lines.push(LineMatch {
+                        line: line_no,
+                        text: line.to_string(),
+                        ranges,
+                    });
+                }
+            }
+        } else if let Some(tag_line) = note
+            .meta
+            .tags
+            .iter()
+            .find(|t| query.tags.iter().any(|q| t.name.to_lowercase().starts_with(q.as_str())))
+        {
+            let text = note.content.lines().nth(tag_line.line).unwrap_or_default().to_string();
+            total = 1;
+            lines.push(LineMatch {
+                line: tag_line.line,
+                text,
+                ranges: Vec::new(),
+            });
+        }
+        Some(SearchHit {
+            path: path.to_string(),
+            name_match,
+            lines,
+            total,
+        })
     }
 }
 

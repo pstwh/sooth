@@ -290,7 +290,25 @@ fn feed(parser: &mut Parser, pending: &mut Vec<u8>, colors: Colors) -> Vec<u8> {
     replies
 }
 
+type WhichCache = std::collections::HashMap<String, (std::time::Instant, Option<std::path::PathBuf>)>;
+
+static WHICH: std::sync::LazyLock<std::sync::Mutex<WhichCache>> = std::sync::LazyLock::new(Default::default);
+
 pub fn which(program: &str) -> Option<std::path::PathBuf> {
+    if let Some((at, found)) = WHICH.lock().unwrap_or_else(|e| e.into_inner()).get(program)
+        && at.elapsed() < std::time::Duration::from_secs(5)
+    {
+        return found.clone();
+    }
+    let found = find_program(program);
+    WHICH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(program.to_string(), (std::time::Instant::now(), found.clone()));
+    found
+}
+
+fn find_program(program: &str) -> Option<std::path::PathBuf> {
     let candidate = Path::new(program);
     if candidate.components().count() > 1 {
         return candidate.is_file().then(|| candidate.to_path_buf());

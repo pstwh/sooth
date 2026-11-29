@@ -5,6 +5,7 @@ mod commands;
 mod editor;
 mod markdown;
 mod media;
+mod memo;
 mod plugins;
 mod review;
 mod services;

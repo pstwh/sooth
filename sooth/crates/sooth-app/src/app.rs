@@ -1358,22 +1358,21 @@ impl App {
         let Some(vault) = &mut self.vault else {
             return;
         };
-        let mut config_changed = false;
         let mut changed_notes = Vec::new();
         let mut events = Vec::new();
         let mut rels: Vec<String> = paths.iter().filter_map(|p| vault.rel(p)).collect();
         rels.sort();
         rels.dedup();
-        for rel in rels {
-            if rel.starts_with(".obsidian/") || rel == ".obsidian" {
-                config_changed = true;
-                continue;
-            }
-            if sooth_vault::is_hidden(&rel) || rel.is_empty() {
-                continue;
-            }
-            let existed = vault.files.contains_key(&rel) || vault.folders.contains(&rel);
-            let changed = vault.refresh(&rel);
+        let config_changed = rels
+            .iter()
+            .any(|rel| rel.starts_with(".obsidian/") || rel == ".obsidian");
+        rels.retain(|rel| !rel.is_empty() && !sooth_vault::is_hidden(rel));
+        let existed: Vec<bool> = rels
+            .iter()
+            .map(|rel| vault.files.contains_key(rel) || vault.folders.contains(rel))
+            .collect();
+        let changes = vault.refresh_many(&rels);
+        for ((rel, existed), changed) in rels.into_iter().zip(existed).zip(changes) {
             let exists = vault.files.contains_key(&rel) || vault.folders.contains(&rel);
             if changed {
                 let path = PathBuf::from(&rel);

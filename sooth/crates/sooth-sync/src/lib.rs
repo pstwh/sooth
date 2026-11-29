@@ -261,10 +261,19 @@ pub struct Git {
 }
 
 fn git_available() -> bool {
-    Command::new("git")
+    static AVAILABLE: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut cached = AVAILABLE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((checked, available)) = *cached
+        && (available || checked.elapsed() < std::time::Duration::from_secs(10))
+    {
+        return available;
+    }
+    let available = Command::new("git")
         .arg("--version")
         .output()
-        .is_ok_and(|o| o.status.success())
+        .is_ok_and(|o| o.status.success());
+    *cached = Some((std::time::Instant::now(), available));
+    available
 }
 
 fn error_text(output: &Output) -> String {

@@ -16,37 +16,74 @@ pub enum Slot<T> {
 }
 
 const PEAK_WORKERS: usize = 2;
+const IMAGE_WORKERS: usize = 4;
+const IMAGE_RECHECK: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[derive(Default)]
-struct PeakJobs {
-    waiting: Vec<(String, PathBuf)>,
+type Job = (String, PathBuf);
+
+struct Jobs {
+    waiting: Vec<Job>,
     workers: usize,
+    limit: usize,
+    run: fn(Job, &Events),
 }
 
-fn run_peak_jobs(jobs: Arc<Mutex<PeakJobs>>, events: Events) {
+impl Jobs {
+    fn new(limit: usize, run: fn(Job, &Events)) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self {
+            waiting: Vec::new(),
+            workers: 0,
+            limit,
+            run,
+        }))
+    }
+}
+
+fn submit(jobs: &Arc<Mutex<Jobs>>, job: Job, events: &Events) {
+    let mut queue = jobs.lock().unwrap_or_else(|e| e.into_inner());
+    queue.waiting.push(job);
+    if queue.workers < queue.limit {
+        queue.workers += 1;
+        let jobs = jobs.clone();
+        let events = events.clone();
+        std::thread::spawn(move || work(jobs, events));
+    }
+}
+
+fn work(jobs: Arc<Mutex<Jobs>>, events: Events) {
     loop {
-        let next = {
-            let mut jobs = jobs.lock().unwrap_or_else(|e| e.into_inner());
-            match jobs.waiting.pop() {
-                Some(job) => job,
+        let (job, run) = {
+            let mut queue = jobs.lock().unwrap_or_else(|e| e.into_inner());
+            match queue.waiting.pop() {
+                Some(job) => (job, queue.run),
                 None => {
-                    jobs.workers -= 1;
+                    queue.workers -= 1;
                     return;
                 }
             }
         };
-        let (key, path) = next;
-        let result = oggopus::load_or_compute_peaks_at(&path, &peaks_cache(&path)).map_err(|e| e.to_string());
-        events.send(AppEvent::Peaks { key, result });
+        run(job, &events);
     }
+}
+
+fn compute_peaks((key, path): Job, events: &Events) {
+    let result = oggopus::load_or_compute_peaks_at(&path, &peaks_cache(&path)).map_err(|e| e.to_string());
+    events.send(AppEvent::Peaks { key, result });
+}
+
+fn load_image((key, path): Job, events: &Events) {
+    let image = decode_image(&path);
+    events.send(AppEvent::Image { key, image });
 }
 
 pub struct Media {
     events: Events,
-    peak_jobs: Arc<Mutex<PeakJobs>>,
+    peak_jobs: Arc<Mutex<Jobs>>,
+    image_jobs: Arc<Mutex<Jobs>>,
     images: HashMap<String, (Option<SystemTime>, Slot<TextureHandle>)>,
+    image_checked: HashMap<String, std::time::Instant>,
     pending_images: HashMap<String, Option<SystemTime>>,
-    peaks: HashMap<String, Slot<Vec<f32>>>,
+    peaks: HashMap<String, Slot<Arc<Vec<f32>>>>,
     pub player: Option<(String, sooth_audio::Player)>,
     pub error: Option<String>,
     sessions: HashMap<String, (std::time::Instant, Option<sooth_recordings::Session>)>,
@@ -83,20 +120,26 @@ pub fn peaks_cache(audio: &Path) -> PathBuf {
         .join(format!("{:016x}.json", hasher.finish()))
 }
 
-type OpusCache = HashMap<PathBuf, (Option<SystemTime>, bool)>;
+type OpusCache = HashMap<PathBuf, (std::time::Instant, Option<SystemTime>, bool)>;
 
 static OPUS_CACHE: std::sync::LazyLock<std::sync::Mutex<OpusCache>> = std::sync::LazyLock::new(Default::default);
 
 pub fn is_opus(path: &Path) -> bool {
-    let modified = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     let mut cache = OPUS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((stamp, value)) = cache.get(path)
-        && *stamp == modified
+    if let Some((checked, _, value)) = cache.get(path)
+        && checked.elapsed() < IMAGE_RECHECK
     {
         return *value;
     }
+    let modified = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+    if let Some((checked, stamp, value)) = cache.get_mut(path)
+        && *stamp == modified
+    {
+        *checked = std::time::Instant::now();
+        return *value;
+    }
     let value = detect_opus(path);
-    cache.insert(path.to_path_buf(), (modified, value));
+    cache.insert(path.to_path_buf(), (std::time::Instant::now(), modified, value));
     value
 }
 
@@ -150,8 +193,10 @@ impl Media {
     pub fn new(events: Events) -> Self {
         Self {
             events,
-            peak_jobs: Arc::default(),
+            peak_jobs: Jobs::new(PEAK_WORKERS, compute_peaks),
+            image_jobs: Jobs::new(IMAGE_WORKERS, load_image),
             images: HashMap::new(),
+            image_checked: HashMap::new(),
             pending_images: HashMap::new(),
             peaks: HashMap::new(),
             player: None,
@@ -178,6 +223,12 @@ impl Media {
 
     pub fn clear(&mut self) {
         self.images.clear();
+        self.image_checked.clear();
+        self.image_jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .waiting
+            .clear();
         self.pending_images.clear();
         self.peaks.clear();
         self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner()).waiting.clear();
@@ -185,23 +236,25 @@ impl Media {
     }
 
     pub fn image(&mut self, key: &str, path: &Path) -> Option<&TextureHandle> {
-        let modified = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
-        let stale = match self.images.get(key) {
-            Some((stamp, _)) => *stamp != modified,
-            None => true,
-        };
-        if stale && !self.pending_images.contains_key(key) {
-            self.pending_images.insert(key.to_string(), modified);
-            if !self.images.contains_key(key) {
-                self.images.insert(key.to_string(), (modified, Slot::Loading));
+        let recently_checked = self.images.contains_key(key)
+            && self
+                .image_checked
+                .get(key)
+                .is_some_and(|at| at.elapsed() < IMAGE_RECHECK);
+        if !recently_checked && !self.pending_images.contains_key(key) {
+            self.image_checked.insert(key.to_string(), std::time::Instant::now());
+            let modified = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+            let stale = match self.images.get(key) {
+                Some((stamp, _)) => *stamp != modified,
+                None => true,
+            };
+            if stale {
+                self.pending_images.insert(key.to_string(), modified);
+                if !self.images.contains_key(key) {
+                    self.images.insert(key.to_string(), (modified, Slot::Loading));
+                }
+                submit(&self.image_jobs, (key.to_string(), path.to_path_buf()), &self.events);
             }
-            let events = self.events.clone();
-            let path = path.to_path_buf();
-            let key = key.to_string();
-            std::thread::spawn(move || {
-                let image = decode_image(&path);
-                events.send(AppEvent::Image { key, image });
-            });
         }
         match self.images.get(key) {
             Some((_, Slot::Ready(texture))) => Some(texture),
@@ -253,7 +306,7 @@ impl Media {
         self.peaks.insert(
             key,
             match result {
-                Ok(peaks) => Slot::Ready(peaks),
+                Ok(peaks) => Slot::Ready(Arc::new(peaks)),
                 Err(_) => Slot::Failed,
             },
         );
@@ -264,14 +317,7 @@ impl Media {
             return;
         }
         self.peaks.insert(key.to_string(), Slot::Loading);
-        let mut jobs = self.peak_jobs.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.waiting.push((key.to_string(), path.to_path_buf()));
-        if jobs.workers < PEAK_WORKERS {
-            jobs.workers += 1;
-            let queue = self.peak_jobs.clone();
-            let events = self.events.clone();
-            std::thread::spawn(move || run_peak_jobs(queue, events));
-        }
+        submit(&self.peak_jobs, (key.to_string(), path.to_path_buf()), &self.events);
     }
 
     pub fn toggle_play(&mut self, key: &str, path: &Path) {
@@ -407,7 +453,9 @@ impl Media {
                         (ui.available_width() * 0.4).max(80.0),
                     );
                     let wave_width = (ui.available_width() - galley.size().x - 16.0).max(60.0);
-                    if let Some(fraction) = widgets::waveform(ui, peaks.as_deref(), progress, wave_width, 30.0) {
+                    if let Some(fraction) =
+                        widgets::waveform(ui, peaks.as_deref().map(Vec::as_slice), progress, wave_width, 30.0)
+                    {
                         if !matches!(&self.player, Some((k, _)) if k == key) {
                             self.toggle_play(key, path);
                         }

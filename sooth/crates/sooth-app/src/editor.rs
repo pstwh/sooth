@@ -34,7 +34,7 @@ impl Mode {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum CompletionKind {
     Link,
     Tag,
@@ -44,7 +44,7 @@ struct Completion {
     kind: CompletionKind,
     start: usize,
     end: usize,
-    items: Vec<(String, String)>,
+    items: std::sync::Arc<Vec<(String, String)>>,
     selected: usize,
 }
 
@@ -316,6 +316,22 @@ fn regex_url() -> &'static regex::Regex {
     static URL: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"https?://[^\s<>()\[\]]+").expect("url regex"));
     &URL
+}
+
+static COMPLETIONS: crate::memo::SharedCache<Vec<(String, String)>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(crate::memo::TextCache::new(16)));
+
+fn cached_completion_items(
+    vault: &Vault,
+    kind: CompletionKind,
+    query: &str,
+    source: &str,
+) -> std::sync::Arc<Vec<(String, String)>> {
+    crate::memo::cached(
+        &COMPLETIONS,
+        crate::memo::key_of((kind, query, source, vault.generation, &vault.root)),
+        || completion_items(vault, kind, query, source),
+    )
 }
 
 fn completion_items(vault: &Vault, kind: CompletionKind, query: &str, source: &str) -> Vec<(String, String)> {
@@ -1068,7 +1084,7 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
     }
     match detect_completion(&tab.text, cursor) {
         Some((kind, start, query)) if tab.dismissed_completion_at != Some(start) => {
-            let items = completion_items(cx.vault, kind, &query, &tab.path);
+            let items = cached_completion_items(cx.vault, kind, &query, &tab.path);
             let selected = tab
                 .completion
                 .as_ref()
