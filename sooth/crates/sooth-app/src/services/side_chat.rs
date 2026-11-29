@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -25,6 +25,7 @@ pub struct ChatTurn {
     pub user: bool,
     pub text: String,
     pub tools: Vec<String>,
+    pub images: Vec<PathBuf>,
 }
 
 struct Running {
@@ -39,8 +40,29 @@ pub struct SideChat {
     pub session: Option<String>,
     pub agent: String,
     pub input: String,
+    pub attachments: Vec<PathBuf>,
     pub error: Option<String>,
     running: Option<Running>,
+}
+
+pub fn images_dir() -> PathBuf {
+    crate::settings::cache_dir().join("chat-images")
+}
+
+fn with_images(message: &str, images: &[PathBuf]) -> String {
+    if images.is_empty() {
+        return message.to_string();
+    }
+    let list: Vec<String> = images.iter().map(|p| format!("- {}", p.display())).collect();
+    let message = if message.trim().is_empty() {
+        "Veja a imagem anexada."
+    } else {
+        message
+    };
+    format!(
+        "{message}\n\nImagens coladas pelo usuário nesta mensagem (abra cada uma com a ferramenta Read antes de responder):\n{}",
+        list.join("\n")
+    )
 }
 
 pub fn tool_label(name: &str) -> String {
@@ -175,6 +197,26 @@ fn context_prompt(base: String, active: Option<&str>) -> String {
 }
 
 impl SideChat {
+    pub fn attach_image(&mut self, image: &egui::ColorImage) -> Result<(), String> {
+        let dir = images_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+        let buffer =
+            image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, rgba).ok_or("imagem inválida")?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let mut path = dir.join(format!("{stamp}.png"));
+        let mut counter = 2;
+        while path.exists() {
+            path = dir.join(format!("{stamp}-{counter}.png"));
+            counter += 1;
+        }
+        buffer
+            .save_with_format(&path, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        self.attachments.push(path);
+        Ok(())
+    }
+
     pub fn running(&self) -> bool {
         self.running.is_some()
     }
@@ -204,9 +246,10 @@ impl SideChat {
         active: Option<&str>,
         ctx: egui::Context,
     ) {
-        if self.running.is_some() || message.trim().is_empty() {
+        if self.running.is_some() || (message.trim().is_empty() && self.attachments.is_empty()) {
             return;
         }
+        let images = std::mem::take(&mut self.attachments);
         if self.agent != agent {
             self.session = None;
             self.agent = agent.to_string();
@@ -216,9 +259,10 @@ impl SideChat {
             user: true,
             text: message.trim().to_string(),
             tools: Vec::new(),
+            images: images.clone(),
         });
         self.turns.push(ChatTurn::default());
-        let command = match self.command(message.trim(), agent, vault_root, servers, active) {
+        let command = match self.command(message.trim(), &images, agent, vault_root, servers, active) {
             Ok(command) => command,
             Err(e) => {
                 self.error = Some(e);
@@ -239,6 +283,7 @@ impl SideChat {
     fn command(
         &self,
         message: &str,
+        images: &[PathBuf],
         agent: &str,
         vault_root: &Path,
         servers: &[McpServer],
@@ -259,7 +304,7 @@ impl SideChat {
                 let mut command = Command::new(which("claude").ok_or("o Claude Code não está instalado")?);
                 command
                     .arg("-p")
-                    .arg(message)
+                    .arg(with_images(message, images))
                     .args([
                         "--output-format",
                         "stream-json",
@@ -278,6 +323,9 @@ impl SideChat {
                 command
                     .arg("--disallowedTools")
                     .args(["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]);
+                if !images.is_empty() {
+                    command.arg("--add-dir").arg(images_dir());
+                }
                 if let Some(session) = &self.session {
                     command.arg("--resume").arg(session);
                 }
@@ -293,10 +341,18 @@ impl SideChat {
                     .args(connections::codex_args(servers))
                     .arg("-c")
                     .arg(format!("developer_instructions={}", toml_string(&prompt)));
+                for image in images {
+                    command.arg("--image").arg(image);
+                }
                 if let Some(session) = &self.session {
                     command.arg("resume").arg(session);
                 }
-                command.arg(message);
+                let text = if message.trim().is_empty() {
+                    "Veja a imagem anexada."
+                } else {
+                    message
+                };
+                command.arg(text);
                 command
             }
             _ => return Err("o painel funciona com o Claude Code ou o Codex".into()),

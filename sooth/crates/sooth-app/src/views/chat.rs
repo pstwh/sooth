@@ -1,4 +1,8 @@
-use egui::{Align, Frame, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui};
+use std::path::Path;
+
+use egui::{
+    Align, Event, Frame, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2,
+};
 use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
@@ -23,6 +27,24 @@ pub fn send(app: &mut App, ctx: &egui::Context, message: &str) {
     let active = active_path(app);
     app.side_chat
         .send(message, &agent, &root, &servers, active.as_deref(), ctx.clone());
+}
+
+fn thumbnail(app: &mut App, ui: &mut Ui, path: &Path, height: f32) -> egui::Response {
+    let key = format!("chat-image:{}", path.display());
+    match app.media.image(&key, path) {
+        Some(texture) => {
+            let size = texture.size_vec2();
+            let width = (height * size.x / size.y.max(1.0)).clamp(height * 0.5, height * 3.0);
+            ui.add(egui::Image::new((texture.id(), vec2(width, height))).corner_radius(6))
+                .on_hover_text(path.display().to_string())
+        }
+        None => {
+            let palette = Palette::of(ui.ctx());
+            let (rect, response) = ui.allocate_exact_size(vec2(height, height), Sense::hover());
+            ui.painter().rect_filled(rect, 6, palette.fill);
+            response
+        }
+    }
 }
 
 fn proposals(app: &mut App, ui: &mut Ui) {
@@ -163,7 +185,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         );
     }
     ui.add_space(6.0);
-    let input_height = 92.0;
+    let input_height = if app.side_chat.attachments.is_empty() {
+        92.0
+    } else {
+        148.0
+    };
     let list_height = (ui.available_height() - input_height).max(80.0);
     ScrollArea::vertical()
         .id_salt("side-chat")
@@ -197,12 +223,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             .inner_margin(Margin::symmetric(10, 6))
                             .show(ui, |ui| {
                                 ui.set_max_width(ui.available_width() * 0.85);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&turn.text).font(theme::regular(13.0)).color(palette.text),
-                                    )
-                                    .wrap(),
-                                );
+                                if !turn.images.is_empty() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for image in &turn.images {
+                                            thumbnail(app, ui, image, 64.0);
+                                        }
+                                    });
+                                }
+                                if !turn.text.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&turn.text).font(theme::regular(13.0)).color(palette.text),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
                             });
                     });
                     continue;
@@ -258,15 +293,46 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if !app.side_chat.attachments.is_empty() {
+                let mut remove = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (index, path) in app.side_chat.attachments.clone().iter().enumerate() {
+                        thumbnail(app, ui, path, 48.0);
+                        if widgets::icon_button_ex(ui, icons::X, "Remover a imagem", 18.0, None).clicked() {
+                            remove = Some(index);
+                        }
+                    }
+                });
+                if let Some(index) = remove {
+                    app.side_chat.attachments.remove(index);
+                }
+                ui.add_space(4.0);
+            }
             let response = ui.add(
                 TextEdit::multiline(&mut app.side_chat.input)
                     .id_salt("side-chat-input")
-                    .hint_text("Pergunte ou peça uma mudança…")
+                    .hint_text("Pergunte ou peça uma mudança… (Ctrl+V cola imagens)")
                     .font(theme::regular(13.0))
                     .frame(Frame::NONE)
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             );
+            if response.has_focus() {
+                let pasted: Vec<std::sync::Arc<egui::ColorImage>> = ui.input(|i| {
+                    i.events
+                        .iter()
+                        .filter_map(|event| match event {
+                            Event::PasteImage(image) => Some(image.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                });
+                for image in pasted {
+                    if let Err(err) = app.side_chat.attach_image(&image) {
+                        app.side_chat.error = Some(format!("Não foi possível colar a imagem: {err}"));
+                    }
+                }
+            }
             let shift = ui.input(|i| i.modifiers.shift);
             if response.has_focus() && !shift && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
                 submit = true;
@@ -300,7 +366,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if submit && !app.side_chat.running() {
         let message = std::mem::take(&mut app.side_chat.input);
         let message = message.trim_end_matches('\n').to_string();
-        if message.trim().is_empty() {
+        if message.trim().is_empty() && app.side_chat.attachments.is_empty() {
             return;
         }
         send(app, &ctx, &message);
