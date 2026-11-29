@@ -82,6 +82,42 @@ sooth-api = { git = "https://github.com/pstwh/sooth", tag = "v0.2.0" }
 
 Na instalação o sooth copia o pacote para dentro de uma cópia do próprio workspace, aponta as dependências dos crates do sooth (`sooth-api` e os outros de `sooth/crates`) para o código local, remove `[workspace]`, `[profile]` e `[patch]` do pacote e compila tudo com `cargo build --release --workspace`. Dependências com `workspace = true` usam as versões do workspace do sooth. Um repositório pode ter vários plugins: todo pacote `cdylib` que dependa de `sooth-api` (até três pastas de profundidade) é instalado. Se o plugin ativar features novas em crates usados pelo `sooth-api` (por exemplo `serde`), a impressão digital muda e o app recusa o plugin: evite mexer nas features desses crates.
 
+## Ferramentas para o assistente (MCP)
+
+Um plugin também pode dar ferramentas ao `sooth-mcp`, que as oferece ao assistente do sooth e a qualquer cliente MCP conectado a ele. O `sooth-mcp` carrega a mesma biblioteca do plugin, mas só chama funções em C que trocam JSON, então essa parte não depende da compilação do egui. Adicione `sooth-tools` às dependências (`sooth-tools.workspace = true` aqui, ou o git do sooth na mesma tag do `sooth-api` num plugin de fora), implemente `ToolProvider` e exporte com `sooth_tools::export_tools!`:
+
+```rust
+use sooth_tools::serde_json::{Value, json};
+use sooth_tools::{ToolContext, ToolProvider, read_only, tool};
+
+#[derive(Default)]
+struct MinhasFerramentas;
+
+impl ToolProvider for MinhasFerramentas {
+    fn id(&self) -> String {
+        "meu-plugin".into()
+    }
+
+    fn tools(&self) -> Vec<Value> {
+        vec![read_only(tool("meu_resumo", "O que esta ferramenta faz", json!({}), &[]))]
+    }
+
+    fn call(&mut self, name: &str, args: &Value, context: &ToolContext) -> Result<Value, String> {
+        match name {
+            "meu_resumo" => Ok(json!({"cofre": context.vault_root})),
+            _ => Err(format!("ferramenta desconhecida: {name}")),
+        }
+    }
+}
+
+sooth_tools::export_tools!(MinhasFerramentas);
+```
+
+- `id` é o mesmo do `Manifest`: desligar o plugin em Ajustes > Plugins tira as ferramentas também.
+- `instructions` (opcional) entra nas instruções do servidor; `work_context` (opcional) devolve `{"days": {"AAAA-MM-DD": {...}}}` e o resultado aparece em cada dia do `work_context` do sooth, sob o `id` do plugin.
+- O `sooth-mcp` roda em outro processo, sem o app: guarde o estado em arquivos (no cofre, em `.sooth/plugins/<id>/`, ou no cache) para o app e as ferramentas enxergarem a mesma coisa. Uma ferramenta com o mesmo nome de uma do sooth é ignorada.
+- Pânicos dentro de `call` viram erro da ferramenta, mas evite-os mesmo assim.
+
 ## Compatibilidade binária
 
 Plugins em Rust compartilham tipos do egui com o app. O egui guarda estilos de widgets, estado de arrastar e soltar e outros dados indexados por `TypeId`, e o `TypeId` de um tipo só é igual entre dois binários quando o crate foi compilado exatamente com os mesmos metadados do Cargo. Na prática: o plugin precisa ser compilado no mesmo workspace e na mesma invocação (`cargo build --release --workspace`) que o app.

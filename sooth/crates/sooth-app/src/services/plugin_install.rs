@@ -40,7 +40,7 @@ struct Package {
 }
 
 pub fn installed_dir() -> PathBuf {
-    data_dir().join("plugins").join("installed")
+    sooth_tools::host::installed_dir()
 }
 
 fn registry_path() -> PathBuf {

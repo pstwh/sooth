@@ -1124,7 +1124,7 @@ fn plugins(app: &mut App, ui: &mut Ui) {
 fn mcp(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     ui.label(
-        RichText::new("O sooth-mcp deixa um assistente (Claude, por exemplo) usar este cofre como a sua memória: buscar e ler notas, seguir links e menções, consultar tarefas, gravações e transcrições, criar notas e guardar lembretes na nota do dia.")
+        RichText::new("O sooth-mcp deixa um assistente (Claude, por exemplo) usar este cofre como a sua memória: buscar e ler notas, seguir links e menções, consultar tarefas, gravações e transcrições, criar notas e guardar lembretes na nota do dia. Também traz as ferramentas dos plugins e as conexões marcadas com \"Também pelo MCP do sooth\" em Conexões, então um Claude Code de fora só precisa conectar o sooth.")
             .font(theme::regular(12.5))
             .color(palette.text_secondary),
     );

@@ -1,8 +1,5 @@
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -71,10 +68,16 @@ pub fn active_servers(vault_root: &Path, servers: &[McpServer]) -> Vec<McpServer
     all.extend(
         servers
             .iter()
-            .filter(|s| s.enabled && !s.name.trim().is_empty() && s.name != BUILTIN_NAME)
+            .filter(|s| s.enabled && !s.expose && !s.name.trim().is_empty() && s.name != BUILTIN_NAME)
             .cloned(),
     );
     all
+}
+
+pub fn exposed(servers: &[McpServer]) -> impl Iterator<Item = &McpServer> {
+    servers
+        .iter()
+        .filter(|s| s.enabled && s.expose && s.transport != "sse" && s.name != BUILTIN_NAME)
 }
 
 fn pairs_object(pairs: &[(String, String)]) -> Value {
@@ -471,13 +474,12 @@ impl Probes {
         let inner = self.inner.clone();
         std::thread::spawn(move || {
             let result = match server.transport.as_str() {
-                "http" => probe_http(&server),
                 "sse" => Err("conexões SSE são testadas pelo próprio assistente".to_string()),
-                _ => probe_stdio(&server),
+                _ => probe(&server),
             };
             let probe = match result {
                 Ok(tools) => Probe::Ready(tools),
-                Err(e) if e == "login" => Probe::NeedsLogin,
+                Err(e) if e == mcp_client::LOGIN_REQUIRED => Probe::NeedsLogin,
                 Err(e) => Probe::Failed(e),
             };
             if let Ok(mut map) = inner.lock() {
@@ -488,153 +490,29 @@ impl Probes {
     }
 }
 
-fn initialize_request() -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": { "name": "sooth", "version": env!("CARGO_PKG_VERSION") }
-        }
-    })
-}
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn tool_names(response: &Value) -> Result<Vec<String>, String> {
-    if let Some(error) = response.get("error") {
-        return Err(error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("erro desconhecido")
-            .to_string());
+pub fn spec(server: &McpServer) -> mcp_client::Spec {
+    let command = which(&server.command)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| server.command.clone());
+    mcp_client::Spec {
+        transport: server.transport.clone(),
+        command,
+        args: server.args.clone(),
+        env: server.env.clone(),
+        url: server.url.clone(),
+        headers: server.headers.clone(),
     }
-    Ok(response
-        .pointer("/result/tools")
-        .and_then(Value::as_array)
-        .map(|tools| {
-            tools
-                .iter()
-                .filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default())
 }
 
-fn probe_stdio(server: &McpServer) -> Result<Vec<String>, String> {
-    let program = which(&server.command).unwrap_or_else(|| PathBuf::from(&server.command));
-    let mut child = Command::new(program)
-        .args(&server.args)
-        .envs(server.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("não foi possível iniciar \"{}\": {e}", server.command))?;
-    let stdout = child.stdout.take().ok_or("sem saída")?;
-    let mut stdin = child.stdin.take().ok_or("sem entrada")?;
-    let (tx, rx) = channel::<Value>();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else {
-                break;
-            };
-            if let Ok(value) = serde_json::from_str::<Value>(&line)
-                && tx.send(value).is_err()
-            {
-                break;
-            }
-        }
-    });
-    let mut send = |value: Value| -> Result<(), String> {
-        writeln!(stdin, "{value}").map_err(|e| e.to_string())?;
-        stdin.flush().map_err(|e| e.to_string())
-    };
-    let wait_for = |id: i64| -> Result<Value, String> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            let value = rx
-                .recv_timeout(left)
-                .map_err(|_| "o servidor não respondeu".to_string())?;
-            if value.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(value);
-            }
-        }
-    };
-    let result = (|| {
-        send(initialize_request())?;
-        let init = wait_for(1)?;
-        if let Some(error) = init.get("error") {
-            return Err(error.to_string());
-        }
-        send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;
-        send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}))?;
-        tool_names(&wait_for(2)?)
-    })();
-    let _ = child.kill();
-    let _ = child.wait();
-    result
-}
-
-fn parse_http_body(body: &str, id: i64) -> Option<Value> {
-    let trimmed = body.trim_start();
-    if trimmed.starts_with('{') {
-        return serde_json::from_str(trimmed).ok();
-    }
-    body.lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .filter_map(|data| serde_json::from_str::<Value>(data.trim()).ok())
-        .find(|v| v.get("id").and_then(Value::as_i64) == Some(id))
-}
-
-fn probe_http(server: &McpServer) -> Result<Vec<String>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut session: Option<String> = None;
-    let mut post = |body: Value, id: Option<i64>| -> Result<Option<Value>, String> {
-        let mut request = agent
-            .post(&server.url)
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", "2025-06-18");
-        for (key, value) in &server.headers {
-            request = request.header(key.as_str(), value.as_str());
-        }
-        if let Some(session) = &session {
-            request = request.header("Mcp-Session-Id", session.as_str());
-        }
-        let mut response = request.send(body.to_string()).map_err(|e| e.to_string())?;
-        let status = response.status().as_u16();
-        if status == 401 || status == 403 {
-            return Err("login".into());
-        }
-        if status >= 400 {
-            let text = response.body_mut().read_to_string().unwrap_or_default();
-            return Err(format!("HTTP {status}: {}", text.chars().take(200).collect::<String>()));
-        }
-        if let Some(value) = response.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
-            session = Some(value.to_string());
-        }
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        let text = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        parse_http_body(&text, id)
-            .map(Some)
-            .ok_or_else(|| "resposta inválida do servidor".to_string())
-    };
-    post(initialize_request(), Some(1))?;
-    let _ = post(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), None);
-    let tools = post(
-        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
-        Some(2),
-    )?
-    .ok_or("resposta vazia")?;
-    tool_names(&tools)
+fn probe(server: &McpServer) -> Result<Vec<String>, String> {
+    let mut client = mcp_client::Client::connect(&spec(server), PROBE_TIMEOUT)?;
+    Ok(client
+        .list_tools(PROBE_TIMEOUT)?
+        .iter()
+        .filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_string))
+        .collect())
 }
 
 pub struct Preset {
@@ -797,12 +675,5 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].args, stdio("files").args);
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn parses_sse_bodies() {
-        let body = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"a\"}]}}\n\n";
-        let value = parse_http_body(body, 2).unwrap();
-        assert_eq!(tool_names(&value).unwrap(), vec!["a"]);
     }
 }

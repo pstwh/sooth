@@ -118,7 +118,7 @@ pub fn cache_dir() -> PathBuf {
 }
 
 pub fn default_plugin_dir() -> PathBuf {
-    data_dir().join("plugins")
+    sooth_tools::host::default_plugin_dir()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -169,6 +169,7 @@ pub struct McpServer {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub description: String,
+    pub expose: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -286,35 +287,7 @@ impl AppSettings {
     }
 
     pub fn plugin_search_dirs(&self) -> Vec<PathBuf> {
-        let mut dirs = Vec::new();
-        if let Some(env) = std::env::var_os("SOOTH_PLUGINS") {
-            dirs.extend(std::env::split_paths(&env));
-        }
-        dirs.extend(
-            self.plugin_dirs
-                .iter()
-                .filter(|d| !d.trim().is_empty())
-                .map(PathBuf::from),
-        );
-        dirs.push(crate::services::plugin_install::installed_dir());
-        if let Some(exe_dir) = std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|p| p.to_path_buf()))
-        {
-            dirs.push(exe_dir.join("plugins"));
-            if let Some(prefix) = exe_dir.parent() {
-                dirs.push(prefix.join("share").join("sooth").join("plugins"));
-            }
-            dirs.push(exe_dir);
-        }
-        dirs.push(default_plugin_dir());
-        let mut unique = Vec::new();
-        for dir in dirs {
-            if !unique.contains(&dir) {
-                unique.push(dir);
-            }
-        }
-        unique
+        sooth_tools::host::search_dirs(&self.plugin_dirs)
     }
 }
 

@@ -46,18 +46,6 @@ pub struct PluginManager {
     pub searched: Vec<PathBuf>,
 }
 
-fn is_library(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let ext_ok = matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("so") | Some("dll") | Some("dylib")
-    );
-    ext_ok && (name.starts_with("libsooth_") || name.starts_with("sooth_"))
-}
-
 #[derive(Clone, Debug)]
 pub struct PendingProposal {
     pub proposal: sooth_vault::proposals::Proposal,
@@ -294,7 +282,11 @@ impl PluginManager {
             let Ok(entries) = std::fs::read_dir(dir) else {
                 continue;
             };
-            let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_library(p)).collect();
+            let mut paths: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| sooth_tools::host::is_plugin_library(p))
+                .collect();
             paths.sort();
             for path in paths {
                 let canonical = path.canonicalize().unwrap_or(path.clone());

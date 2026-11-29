@@ -1,12 +1,15 @@
 mod drawing;
+mod extensions;
 mod tools;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use mcp_server::{Handler, ServerInfo, ToolResult};
 use serde_json::Value;
 
-use crate::tools::Brain;
+use crate::extensions::Extensions;
+use crate::tools::{Brain, SharedBrain};
 
 const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:8976";
 
@@ -29,12 +32,12 @@ impl Handler for Brain {
             name: "sooth",
             title: "sooth",
             version: env!("CARGO_PKG_VERSION"),
-            instructions: INSTRUCTIONS,
+            instructions: format!("{INSTRUCTIONS}{}", self.extra_instructions()),
         }
     }
 
     fn tools(&self) -> Vec<Value> {
-        tools::definitions()
+        self.tool_list()
     }
 
     fn call(&mut self, name: &str, arguments: &Value) -> ToolResult {
@@ -69,25 +72,30 @@ fn config_file() -> Option<PathBuf> {
     Some(base.join("truth").join("config.json"))
 }
 
-fn default_vault() -> Option<PathBuf> {
+fn config() -> Value {
+    config_file()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn default_vault(config: &Value) -> Option<PathBuf> {
     if let Some(env) = std::env::var_os("SOOTH_VAULT").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(env));
     }
-    let text = std::fs::read_to_string(config_file()?).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    let last = value.get("last_vault")?.as_str()?;
+    let last = config.get("last_vault")?.as_str()?;
     Some(PathBuf::from(last))
 }
 
-fn open(vault: &Option<PathBuf>) -> Result<Brain, String> {
+fn vault_root(vault: &Option<PathBuf>, config: &Value) -> Result<PathBuf, String> {
     let root = vault
         .clone()
-        .or_else(default_vault)
+        .or_else(|| default_vault(config))
         .ok_or_else(|| "nenhum cofre: use --vault <pasta>, SOOTH_VAULT ou abra um cofre no sooth".to_string())?;
     if !root.is_dir() {
         return Err(format!("o cofre {} não existe", root.display()));
     }
-    Ok(Brain::open(root))
+    Ok(root)
 }
 
 fn main() {
@@ -107,28 +115,34 @@ fn main() {
             _ => usage(),
         }
     }
+    let config = config();
+    let root = match vault_root(&vault, &config) {
+        Ok(root) => root,
+        Err(err) => {
+            eprintln!("sooth-mcp: {err}");
+            std::process::exit(1);
+        }
+    };
+    let extensions = Arc::new(Extensions::load(&config));
+    for (path, err) in &extensions.plugin_errors {
+        eprintln!("sooth-mcp: plugin {}: {err}", path.display());
+    }
     let result = match http {
         Some(address) => {
-            if let Err(err) = open(&vault) {
-                eprintln!("sooth-mcp: {err}");
-                std::process::exit(1);
-            }
-            let shared = std::sync::Arc::new(std::sync::Mutex::new(None::<Brain>));
+            let shared = Arc::new(Mutex::new(None::<Brain>));
             mcp_server::serve_http(&address, move || {
                 let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if guard.is_none() {
-                    *guard = Some(open(&vault)?);
+                    *guard = Some(Brain::with_extensions(root.clone(), extensions.clone()));
                 }
-                Ok(tools::SharedBrain(shared.clone()))
+                Ok(SharedBrain(shared.clone()))
             })
         }
-        None => match open(&vault) {
-            Ok(mut handler) => {
-                mcp_server::serve_stdio(&mut handler);
-                Ok(())
-            }
-            Err(err) => Err(err),
-        },
+        None => {
+            let mut handler = Brain::with_extensions(root, extensions);
+            mcp_server::serve_stdio(&mut handler);
+            Ok(())
+        }
     };
     if let Err(err) = result {
         eprintln!("sooth-mcp: {err}");

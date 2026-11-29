@@ -9,6 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 mcp-server.workspace = true
+mcp-client.workspace = true
+sooth-tools = { workspace = true, features = ["host"] }
 sooth-vault.workspace = true
 sooth-recordings.workspace = true
 sooth-time.workspace = true

@@ -10,7 +10,7 @@ pub struct ServerInfo {
     pub name: &'static str,
     pub title: &'static str,
     pub version: &'static str,
-    pub instructions: &'static str,
+    pub instructions: String,
 }
 
 pub enum ToolError {
@@ -27,6 +27,11 @@ impl<E: std::fmt::Display> From<E> for ToolError {
 pub type ToolResult = Result<Value, ToolError>;
 
 const IMAGE_KEY: &str = "__mcp_image";
+const RAW_KEY: &str = "__mcp_raw";
+
+pub fn raw_result(result: Value) -> Value {
+    json!({ RAW_KEY: result })
+}
 
 pub fn with_image(mut value: Value, data_base64: String, mime_type: &str) -> Value {
     if let Some(object) = value.as_object_mut() {
@@ -36,6 +41,13 @@ pub fn with_image(mut value: Value, data_base64: String, mime_type: &str) -> Val
 }
 
 fn tool_content(mut value: Value) -> Value {
+    if let Some(raw) = value
+        .as_object_mut()
+        .filter(|o| o.len() == 1)
+        .and_then(|o| o.remove(RAW_KEY))
+    {
+        return raw;
+    }
     let image = value.as_object_mut().and_then(|object| object.remove(IMAGE_KEY));
     let structured = if value.is_object() {
         value
@@ -227,6 +239,8 @@ mod tests {
         assert_eq!(result["content"][0]["mimeType"], "image/webp");
         assert_eq!(result["content"][1]["type"], "text");
         assert_eq!(result["structuredContent"], json!({"frame_id": 7}));
+        let raw = json!({"content": [{"type": "text", "text": "x"}], "isError": true});
+        assert_eq!(tool_content(raw_result(raw.clone())), raw);
         let plain = tool_content(json!([1, 2]));
         assert_eq!(plain["content"].as_array().map(Vec::len), Some(1));
         assert_eq!(plain["structuredContent"], json!({"result": [1, 2]}));

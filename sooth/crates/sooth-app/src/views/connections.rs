@@ -60,7 +60,7 @@ impl Draft {
         }
     }
 
-    fn to_server(&self, enabled: bool) -> Result<McpServer, String> {
+    fn to_server(&self, enabled: bool, expose: bool) -> Result<McpServer, String> {
         let name = self.name.trim();
         if name.is_empty() {
             return Err("Dê um nome para a conexão.".into());
@@ -71,6 +71,7 @@ impl Draft {
         let mut server = McpServer {
             name: name.to_string(),
             enabled,
+            expose: expose && self.transport != Transport::Sse,
             description: self.description.trim().to_string(),
             ..Default::default()
         };
@@ -298,6 +299,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                     }
                                 });
                             });
+                            if server.enabled && server.transport != "sse" {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(42.0);
+                                    if widgets::toggle(ui, &mut server.expose).changed() {
+                                        changed = true;
+                                    }
+                                    let prefix = mcp_client::tool_prefix(&server.name);
+                                    ui.label(
+                                        RichText::new("Também pelo MCP do sooth")
+                                            .font(theme::regular(12.0))
+                                            .color(palette.text_secondary),
+                                    )
+                                    .on_hover_text(format!(
+                                        "Quem conecta só o sooth (Claude Code, Codex, Claude Desktop) também usa esta conexão, com as ferramentas como {prefix}__<nome>. O assistente do sooth passa a usá-la por ali. Conexões que pedem login no navegador não funcionam assim."
+                                    ));
+                                });
+                            }
                             ui.add_space(10.0);
                         });
                         ui.add_space(8.0);
@@ -592,12 +611,12 @@ fn editor(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
         close = true;
     }
     if save {
-        let enabled = draft
+        let (enabled, expose) = draft
             .index
             .and_then(|i| app.settings.mcp_servers.get(i))
-            .map(|s| s.enabled)
-            .unwrap_or(true);
-        match draft.to_server(enabled) {
+            .map(|s| (s.enabled, s.expose))
+            .unwrap_or((true, false));
+        match draft.to_server(enabled, expose) {
             Ok(server) => {
                 let duplicate = app
                     .settings

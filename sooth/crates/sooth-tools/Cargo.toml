@@ -1,0 +1,11 @@
+[package]
+name = "sooth-tools"
+version.workspace = true
+edition.workspace = true
+
+[features]
+host = ["dep:libloading"]
+
+[dependencies]
+serde_json.workspace = true
+libloading = { workspace = true, optional = true }

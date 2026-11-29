@@ -2463,6 +2463,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "mcp-client"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "mcp-server"
 version = "0.2.0"
 dependencies = [
@@ -4115,6 +4123,7 @@ dependencies = [
  "ksni",
  "libc",
  "libloading",
+ "mcp-client",
  "notify",
  "oggopus",
  "portable-pty",
@@ -4130,6 +4139,7 @@ dependencies = [
  "sooth-screen",
  "sooth-sync",
  "sooth-time",
+ "sooth-tools",
  "sooth-transcribe",
  "sooth-vault",
  "toml_edit",
@@ -4213,12 +4223,14 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "excalidraw-format",
+ "mcp-client",
  "mcp-server",
  "regex",
  "serde_json",
  "serde_yaml_ng",
  "sooth-recordings",
  "sooth-time",
+ "sooth-tools",
  "sooth-vault",
 ]
 
@@ -4268,6 +4280,14 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sooth-tools"
+version = "0.2.0"
+dependencies = [
+ "libloading",
  "serde_json",
 ]
 

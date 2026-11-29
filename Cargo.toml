@@ -15,6 +15,8 @@ sooth-transcribe = { path = "sooth/crates/sooth-transcribe" }
 sooth-api = { path = "sooth/crates/sooth-api" }
 sooth-vault = { path = "sooth/crates/sooth-vault" }
 mcp-server = { path = "sooth/crates/mcp-server" }
+mcp-client = { path = "sooth/crates/mcp-client" }
+sooth-tools = { path = "sooth/crates/sooth-tools" }
 sooth-sync = { path = "sooth/crates/sooth-sync" }
 excalidraw-format = { path = "sooth/crates/excalidraw-format" }
 sooth-recordings = { path = "sooth/crates/sooth-recordings" }

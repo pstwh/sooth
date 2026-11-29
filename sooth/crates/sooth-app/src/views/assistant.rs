@@ -144,7 +144,10 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
     let server_count = app
         .vault
         .as_ref()
-        .map(|v| connections::active_servers(&v.root, &app.settings.mcp_servers).len())
+        .map(|v| {
+            connections::active_servers(&v.root, &app.settings.mcp_servers).len()
+                + connections::exposed(&app.settings.mcp_servers).count()
+        })
         .unwrap_or(0);
     let header = Rect::from_min_size(area.min, vec2(area.width(), 32.0));
     let mut restart = false;
@@ -572,6 +575,9 @@ fn connected_sources(app: &mut App, ui: &mut Ui) {
                 server.name.clone()
             };
             widgets::chip(ui, &label, palette.text, palette.fill);
+        }
+        for server in connections::exposed(&app.settings.mcp_servers) {
+            widgets::chip(ui, &format!("{} · pelo sooth", server.name), palette.text, palette.fill);
         }
         if connection_chip(ui, "Gerenciar conexões", palette.accent, palette.accent_soft).clicked() {
             open = true;

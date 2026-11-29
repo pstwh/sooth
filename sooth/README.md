@@ -116,6 +116,7 @@ As duas primeiras abas são fixas:
 - **Sugestões com prévia**: quando um assistente do sooth edita uma nota ou um desenho, a mudança vira uma sugestão (o `sooth-mcp` roda com `SOOTH_MCP_PROPOSE=1` e guarda as sugestões em `~/.local/share/sooth/proposals/`). Numa nota aparece um cartão com as diferenças linha a linha; num desenho Excalidraw a prévia fica no próprio canvas (novos em verde, alterados em laranja, removidos em vermelho). Aprovar grava; reprovar descarta. Edições seguintes no mesmo arquivo continuam a partir da sugestão pendente.
 - **Falar sobre isso no assistente**: no menu de contexto de arquivos e pastas, abre o Assistente com `@caminho` já escrito.
 - **Conexões**: servidores MCP extras (programa local, HTTP ou SSE) com teste de conexão que mostra quantas ferramentas cada um oferece. Tem atalhos para Notion, Linear, GitHub, Context7, arquivos do computador e leitura de páginas, e importa as conexões que você já usa no Claude Code, Claude Desktop ou Cursor. O servidor do próprio sooth (notas, gravações, transcrições, tarefas) está sempre ligado. As conexões ficam em `~/.config/sooth/config.json` (permissão 0600).
+- **Também pelo MCP do sooth**: cada conexão local ou HTTP pode passar pelo próprio `sooth-mcp`, que vira um gateway. Um Claude Code, Codex ou Claude Desktop de fora conecta só o `sooth` e recebe também as ferramentas dessa conexão, com o nome `<conexão>__<ferramenta>` (por exemplo `github__search_issues`). O `sooth-mcp` inicia ou conecta os servidores marcados ao abrir, repassa as chamadas sem mexer na resposta e inclui nas instruções o que cada um diz de si. Conexões SSE e as que pedem login no navegador (OAuth) não passam pelo gateway: ligue-as direto no assistente.
 
 ## MCP: o sooth como segundo cérebro
 
@@ -151,10 +152,12 @@ Sem `--vault`, usa a variável `SOOTH_VAULT` ou o último cofre aberto no sooth 
 | `list_recordings` / `get_transcript` | Gravações (dentro e fora do cofre), notas que as citam, se já foram transcritas e o texto da transcrição |
 | `recording_screens` | Telas capturadas numa gravação, com o momento e o caminho do arquivo para o assistente abrir |
 | `time_report` | O que foi feito dia a dia: tempo por card e projeto e as gravações de cada dia |
-| `list_timesheet_drafts` / `create_timesheet_draft` / `delete_timesheet_draft` | Rascunhos de lançamento: o assistente monta, você revisa e envia na página Horas |
+| `work_context` | Tudo de cada dia num período: tempo nos cards, gravações com trecho da transcrição, notas editadas e o que cada plugin acrescenta ao dia |
 | `list_bookmarks` | Favoritos |
 | `unresolved_links` | Links para notas que ainda não existem (ideias pendentes) |
 
+
+Plugins também acrescentam ferramentas ao `sooth-mcp` (veja `../sooth-plugins/README.md`). Plugins desligados em Ajustes > Plugins ficam de fora. `vault_info` mostra quais plugins e conexões estão disponíveis e os erros de cada um.
 
 Ferramentas de desenho: `read_drawing` devolve os elementos de um desenho Excalidraw (tipo, posição, tamanho, rótulo e ligações das setas) e `edit_drawing` aplica operações de alto nível (adicionar forma com rótulo, ligar formas com seta reta, curva ou em cotovelo, atualizar e apagar), gravando no formato do plugin do Obsidian. O formato fica no crate `excalidraw-format`, compartilhado com o plugin.
 ## Atalhos
@@ -214,8 +217,11 @@ sooth/crates/
   oggopus/           OGG Opus e forma de onda (da aplicação legada)
   sooth-transcribe/  cliente do servidor de transcrição e servidor local
   sooth-asr-server/  servidor de transcrição (llama.cpp + Qwen3-ASR)
-  sooth-mcp/         servidor MCP do cofre (stdio ou HTTP)
+  sooth-mcp/         servidor MCP do cofre (stdio ou HTTP), ferramentas dos plugins e gateway para as conexões
+  sooth-tools/       contrato das ferramentas MCP dos plugins (ABI em C com JSON, sem depender do egui)
   mcp-server/        protocolo MCP compartilhado (JSON-RPC sobre stdio ou POST /mcp)
+  mcp-client/        cliente MCP (stdio e HTTP) do gateway e do teste de conexões
+
 ```
 
 Dados do app em `~/.config/sooth/config.json` (cofres recentes, tema, áudio, token) e `~/.local/share/sooth/` (estado das abas por cofre, cache de forma de onda, plugins instalados). Dentro do cofre o sooth só cria `.sooth/` (configuração de sync e dados de plugins) e `.trash/`.
