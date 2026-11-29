@@ -44,9 +44,26 @@ pub struct ExcalidrawPlugin {
     previews: HashMap<PathBuf, Preview>,
     keyed: HashMap<String, Preview>,
     draft: Option<Config>,
+    markdown_drawings: HashMap<PathBuf, (Option<std::time::SystemTime>, bool)>,
 }
 
 sooth_api::export_plugin!(ExcalidrawPlugin::default());
+
+impl ExcalidrawPlugin {
+    fn is_markdown_drawing(&mut self, path: &Path, host: &mut dyn Host) -> bool {
+        let modified = host.modified(path);
+        if let Some((stamp, value)) = self.markdown_drawings.get(path)
+            && *stamp == modified
+        {
+            return *value;
+        }
+        let value = host
+            .read_string(path)
+            .is_ok_and(|c| document::has_frontmatter_key(&c, "excalidraw-plugin"));
+        self.markdown_drawings.insert(path.to_path_buf(), (modified, value));
+        value
+    }
+}
 
 fn ensure_suffix(name: &str) -> bool {
     let lower = name.to_lowercase();
@@ -397,10 +414,7 @@ impl Plugin for ExcalidrawPlugin {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let is_drawing = ensure_suffix(&name)
-            || (name.to_lowercase().ends_with(".md")
-                && host
-                    .read_string(&request.path)
-                    .is_ok_and(|c| document::has_frontmatter_key(&c, "excalidraw-plugin")));
+            || (name.to_lowercase().ends_with(".md") && self.is_markdown_drawing(&request.path, host));
         if !is_drawing {
             return false;
         }
