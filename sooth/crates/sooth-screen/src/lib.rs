@@ -6,6 +6,8 @@ mod frame;
 mod gdi;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(target_os = "linux")]
+mod pwlib;
 mod source;
 #[cfg(target_os = "linux")]
 mod x11;
@@ -18,7 +20,7 @@ use std::time::{Duration, Instant};
 pub use detect::{Detector, Tuning, Verdict};
 pub use disk::free_bytes;
 pub use frame::{Frame, PixelOrder, Thumb};
-pub use source::{Platform, platform};
+pub use source::{Platform, platform, portal_problem};
 
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 pub const MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;

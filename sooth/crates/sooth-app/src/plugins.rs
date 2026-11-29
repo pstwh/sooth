@@ -581,7 +581,7 @@ fn load_library(path: &Path) -> Result<Box<dyn Plugin>, String> {
     let found = abi();
     if found != expected {
         return Err(format!(
-            "ABI incompatível: recompile o plugin com o mesmo rustc e a mesma versão do sooth-api ({})",
+            "compilado para outra versão do sooth: compile o app e os plugins juntos (make build) ou reinstale o plugin em Ajustes > Plugins ({})",
             sooth_api::abi_description()
         ));
     }

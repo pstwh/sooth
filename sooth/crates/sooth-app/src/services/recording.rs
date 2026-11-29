@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use sooth_audio::{MicProbe, MixMode, Recorder, RecorderError, RecorderState};
-use sooth_screen::{Event as ScreenEvent, Options as ScreenOptions, Platform, ScreenRecorder};
+use sooth_screen::{Event as ScreenEvent, Options as ScreenOptions, ScreenRecorder};
 
 use super::{AppEvent, Events};
 use crate::settings::AudioSettings;
@@ -177,7 +177,7 @@ impl RecordingService {
     }
 
     fn start_screen(&self, dir: PathBuf, frames: Arc<Mutex<Vec<sooth_recordings::Frame>>>) -> Option<ScreenRecorder> {
-        if sooth_screen::platform() == Platform::Unsupported {
+        if !sooth_screen::platform().available() {
             return None;
         }
         let token_path = sooth_recordings::root().join(PORTAL_TOKEN);

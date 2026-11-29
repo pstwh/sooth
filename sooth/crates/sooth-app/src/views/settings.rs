@@ -4,6 +4,7 @@ use sooth_api::{icons, widgets};
 
 use crate::app::App;
 use crate::commands;
+use crate::services::plugin_install::{self, Installed};
 use crate::views::center::page_header;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -24,6 +25,262 @@ pub struct SettingsUi {
     pub section: Section,
     pub plugin_dir_input: String,
     pub show_token: bool,
+    pub plugin_source: String,
+    pub install: Option<InstallJob>,
+}
+
+pub struct InstallJob {
+    events: std::sync::mpsc::Receiver<plugin_install::Event>,
+    log: Vec<String>,
+    result: Option<Result<Vec<plugin_install::Installed>, String>>,
+    show_log: bool,
+}
+
+fn start_install(app: &mut App, sources: Vec<String>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("plugin-install".into())
+        .spawn(move || plugin_install::install(sources, tx))
+        .ok();
+    app.settings_ui.install = Some(InstallJob {
+        events: rx,
+        log: Vec::new(),
+        result: None,
+        show_log: false,
+    });
+}
+
+fn install_section(app: &mut App, ui: &mut Ui) {
+    let palette = Palette::of(ui.ctx());
+    let ctx = ui.ctx().clone();
+    let mut finished = None;
+    if let Some(job) = app.settings_ui.install.as_mut() {
+        while let Ok(event) = job.events.try_recv() {
+            match event {
+                plugin_install::Event::Log(line) => {
+                    job.log.push(line);
+                    if job.log.len() > 400 {
+                        job.log.drain(..100);
+                    }
+                }
+                plugin_install::Event::Done(result) => {
+                    finished = Some(result.clone());
+                    job.result = Some(result);
+                }
+            }
+        }
+        if job.result.is_none() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+    if let Some(Ok(done)) = finished {
+        let loaded: Vec<String> = app
+            .plugins
+            .plugins
+            .iter()
+            .map(|p| {
+                p.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            })
+            .collect();
+        let replaced = done.iter().any(|d| loaded.contains(&d.file));
+        commands::run(app, &ctx, "rescan-plugins");
+        if replaced {
+            app.notify("Plugin atualizado: reinicie o sooth para usar a versão nova");
+        }
+    }
+    let running = app.settings_ui.install.as_ref().is_some_and(|j| j.result.is_none());
+    widgets::section_title(ui, "Instalar plugin");
+    group(ui, |ui| {
+        ui.label(
+            RichText::new("Repositório do GitHub (usuario/repo ou URL) ou pasta local com o código do plugin. O sooth compila o plugin junto com o próprio código, com a mesma versão do Rust, para ele ser compatível.")
+                .font(theme::regular(12.0))
+                .color(palette.text_secondary),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let response = widgets::text_field(
+                ui,
+                "plugin-source",
+                &mut app.settings_ui.plugin_source,
+                "usuario/repo ou ~/codigo/meu-plugin",
+                340.0,
+            );
+            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let source = app.settings_ui.plugin_source.trim().to_string();
+            let clicked = widgets::Button::primary("Instalar")
+                .icon(icons::DOWNLOAD_SIMPLE)
+                .small()
+                .enabled(!running && !source.is_empty())
+                .show(ui)
+                .clicked();
+            if (clicked || enter) && !running && !source.is_empty() {
+                start_install(app, vec![source]);
+            }
+            if widgets::Button::new("Escolher pasta")
+                .icon(icons::FOLDER_OPEN)
+                .small()
+                .enabled(!running)
+                .show(ui)
+                .clicked()
+                && let Some(dir) = rfd::FileDialog::new().pick_folder()
+            {
+                app.settings_ui.plugin_source = dir.display().to_string();
+            }
+        });
+        if let Some(job) = app.settings_ui.install.as_mut() {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| match &job.result {
+                None => {
+                    ui.add(egui::Spinner::new().size(14.0));
+                    let last = job.log.last().cloned().unwrap_or_else(|| "preparando".into());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(last)
+                                .font(theme::mono(11.5))
+                                .color(palette.text_secondary),
+                        )
+                        .truncate(),
+                    );
+                }
+                Some(Ok(done)) => {
+                    let names: Vec<&str> = done.iter().map(|d| d.package.as_str()).collect();
+                    ui.label(
+                        RichText::new(format!("{} Instalado: {}", icons::CHECK_CIRCLE, names.join(", ")))
+                            .font(theme::medium(12.5))
+                            .color(palette.green),
+                    );
+                }
+                Some(Err(err)) => {
+                    ui.add(egui::Label::new(RichText::new(err).font(theme::regular(12.0)).color(palette.red)).wrap());
+                }
+            });
+            ui.horizontal(|ui| {
+                let label = if job.show_log {
+                    "Esconder detalhes"
+                } else {
+                    "Ver detalhes"
+                };
+                if widgets::Button::plain(label).small().show(ui).clicked() {
+                    job.show_log = !job.show_log;
+                }
+            });
+            if job.show_log {
+                Frame::new()
+                    .fill(palette.well)
+                    .corner_radius(8)
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ScrollArea::vertical()
+                            .id_salt("plugin-install-log")
+                            .max_height(220.0)
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                for line in &job.log {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(line)
+                                                .font(theme::mono(11.0))
+                                                .color(palette.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                            });
+                    });
+            }
+        }
+        let installed = plugin_install::registry();
+        if !installed.is_empty() {
+            ui.add_space(8.0);
+            widgets::separator(ui);
+            let stale: Vec<String> = installed
+                .iter()
+                .filter(|e| plugin_install::is_stale(e))
+                .map(|e| e.source.clone())
+                .collect();
+            let mut action: Option<(bool, Installed)> = None;
+            for entry in &installed {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&entry.package)
+                            .font(theme::semibold(12.5))
+                            .color(palette.text),
+                    );
+                    if let Some(revision) = &entry.revision {
+                        ui.label(
+                            RichText::new(revision)
+                                .font(theme::mono(10.5))
+                                .color(palette.text_tertiary),
+                        );
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::Button::new("Remover")
+                            .small()
+                            .enabled(!running)
+                            .show(ui)
+                            .clicked()
+                        {
+                            action = Some((false, entry.clone()));
+                        }
+                        if widgets::Button::new("Atualizar")
+                            .icon(icons::ARROWS_CLOCKWISE)
+                            .small()
+                            .enabled(!running)
+                            .show(ui)
+                            .clicked()
+                        {
+                            action = Some((true, entry.clone()));
+                        }
+                    });
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&entry.source)
+                            .font(theme::mono(10.5))
+                            .color(palette.text_tertiary),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&entry.source);
+                if plugin_install::is_stale(entry) {
+                    ui.label(
+                        RichText::new(format!(
+                            "compilado para o sooth {}; recompile para esta versão",
+                            entry.built_for
+                        ))
+                        .font(theme::regular(11.5))
+                        .color(palette.orange),
+                    );
+                }
+            }
+            if !stale.is_empty() {
+                ui.add_space(4.0);
+                if widgets::Button::new("Recompilar todos para esta versão")
+                    .small()
+                    .enabled(!running)
+                    .show(ui)
+                    .clicked()
+                {
+                    let mut sources = stale;
+                    sources.dedup();
+                    start_install(app, sources);
+                }
+            }
+            match action {
+                Some((true, entry)) => start_install(app, vec![entry.source]),
+                Some((false, entry)) => match plugin_install::remove(&entry.package) {
+                    Ok(()) => app.notify(format!("{} removido; reinicie o sooth para descarregar", entry.package)),
+                    Err(err) => app.error(err),
+                },
+                None => {}
+            }
+        }
+    });
 }
 
 fn row(ui: &mut Ui, title: &str, detail: &str, control: impl FnOnce(&mut Ui)) {
@@ -366,6 +623,9 @@ fn audio(app: &mut App, ui: &mut Ui) {
         let capture_hint = match platform {
             sooth_screen::Platform::Portal => {
                 "Wayland: na primeira vez o sistema pergunta quais telas compartilhar e lembra a escolha"
+            }
+            sooth_screen::Platform::PortalUnavailable => {
+                sooth_screen::portal_problem().unwrap_or("Captura de tela no Wayland precisa da libpipewire-0.3")
             }
             sooth_screen::Platform::X11 => "X11: captura todos os monitores",
             sooth_screen::Platform::Gdi => "Windows: captura todos os monitores",
@@ -725,6 +985,8 @@ fn sync(app: &mut App, ui: &mut Ui) {
 
 fn plugins(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
+    install_section(app, ui);
+    widgets::section_title(ui, "Pastas");
     ui.label(
         RichText::new("Plugins são bibliotecas Rust (.so/.dll) que implementam o contrato sooth-api. O sooth procura nestas pastas:")
             .font(theme::regular(12.0))

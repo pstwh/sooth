@@ -95,6 +95,15 @@ Plugins também podem ter páginas próprias, abertas como abas a partir da faix
 
 Plugins incluídos: Excalidraw, Kanban (com cronômetro) e Canvas.
 
+**Instalar plugin** (Ajustes > Plugins): informe um repositório do GitHub (`usuario/repo` ou a URL) ou uma pasta local com o código. Como o plugin precisa da mesma compilação do egui que o app, o sooth compila o plugin junto com o próprio código, na mesma versão do Rust:
+
+- o código do sooth vem do pacote do release (`share/sooth/source.tar.gz`) ou, num app compilado do repositório, da própria pasta do repositório;
+- se o `rustc` do sistema for outro, o sooth usa (e instala, se faltar) a mesma versão pelo `rustup`;
+- a primeira instalação compila o sooth inteiro (alguns minutos e as mesmas dependências de sistema do build); as seguintes reaproveitam `~/.cache/sooth/plugin-build`;
+- o plugin vai para `~/.local/share/sooth/plugins/installed/`, com "Atualizar" (baixa e compila de novo), "Remover" e "Recompilar todos" quando o sooth muda de versão.
+
+Veja `../sooth-plugins/README.md` para escrever um plugin fora deste repositório.
+
 O botão ↻ no cabeçalho de Arquivos (ou "Atualizar os arquivos do cofre" na paleta) relê o cofre do disco sem fechar as abas, útil depois de mudanças feitas por fora (sync, outro editor).
 
 ## Assistente e Conexões
@@ -169,18 +178,22 @@ Ferramentas de desenho: `read_drawing` devolve os elementos de um desenho Excali
 
 ## Instalar a partir do release
 
-Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pstwh/sooth/releases), extraia e rode `./install.sh` (instala em `~/.local`; `./install.sh --uninstall` remove). Também dá para rodar direto da pasta com `./bin/sooth`. Os binários são compilados no Debian 11 (com o PipeWire do bullseye-backports) e funcionam em distros com glibc 2.31 ou mais nova e a biblioteca do PipeWire (`libpipewire-0.3`): Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch/Manjaro. Precisa do PulseAudio ou do PipeWire com `pipewire-pulse` para gravar e do `xdg-desktop-portal` para capturar a tela no Wayland.
+Baixe `sooth-<versão>-linux-x86_64.tar.gz` em [Releases](https://github.com/pstwh/sooth/releases), extraia e rode `./install.sh` (instala em `~/.local`; `./install.sh --uninstall` remove). Também dá para rodar direto da pasta com `./bin/sooth`. Os binários são compilados no Debian 11 e funcionam em distros com glibc 2.31 ou mais nova: Ubuntu 20.04+, Debian 11+, Fedora 32+, Arch/Manjaro. Precisa do PulseAudio ou do PipeWire com `pipewire-pulse` para gravar.
+
+A captura de tela no Wayland é opcional e precisa da biblioteca do PipeWire (`libpipewire-0.3`) e do `xdg-desktop-portal`. O sooth não depende da `libpipewire`: ele carrega a `libsoothpw.so` (instalada em `~/.local/lib/sooth/`) só quando vai capturar a tela no Wayland. Sem a `libpipewire` o app abre normalmente e Ajustes > Áudio avisa que a captura de tela está indisponível. No X11 e no Windows a captura não usa o PipeWire.
 
 ## Build
 
-Requer Rust 1.88+, cmake e, no Linux, `libpulse`, `libpipewire` e `clang` (captura de tela no Wayland) e `git`.
+Requer Rust 1.88+, cmake, `git` e, no Linux, `libpulse`, `libpipewire-0.3` e `clang` (para compilar a `libsoothpw.so` da captura de tela no Wayland; o executável `sooth` não fica ligado à `libpipewire`).
 
 ```bash
 make build          # app, sooth-asr-server e plugins (um único workspace Cargo)
 make run VAULT=~/Documentos/MeuCofre
 make test
-make install        # ~/.local/bin, plugins em ~/.local/share/sooth/plugins, atalho .desktop
+make install        # ~/.local/bin, plugins em ~/.local/share/sooth/plugins, libsoothpw.so em ~/.local/lib/sooth, atalho .desktop
 make dist           # dist/sooth-<versão>-linux-x86_64.tar.gz com install.sh (RELEASE=pasta dos binários)
+make release        # compila no Docker (Debian 11, glibc 2.31) e gera o make dist
+make smoke          # testa o pacote no Docker (ubuntu:22.04 sem libpipewire; SMOKE_IMAGE=ubuntu:20.04)
 ```
 
 Compile sempre o workspace inteiro (`make build` ou `cargo build --release --workspace`). Compilar só `-p sooth` muda os metadados do egui em relação aos plugins e o app passa a recusá-los (Ajustes > Plugins mostra o motivo).
@@ -195,6 +208,7 @@ sooth/crates/
   sooth-sync/        sincronização git compatível com o obsidian-git
   sooth-audio/       captura, mixer, detecção de microfone em uso e player (da aplicação legada)
   sooth-screen/      captura de tela durante as gravações: X11, Wayland (portal + PipeWire) e Windows (da aplicação legada)
+  sooth-pipewire/    libsoothpw.so: stream do PipeWire da captura no Wayland, carregada em tempo de execução
   sooth-recordings/  gravações fora do cofre: sessões, links sooth://recording e transcrições
   sooth-time/        registro de tempo dos cards (.sooth/time) e resumos por dia
   oggopus/           OGG Opus e forma de onda (da aplicação legada)

@@ -296,6 +296,7 @@ impl AppSettings {
                 .filter(|d| !d.trim().is_empty())
                 .map(PathBuf::from),
         );
+        dirs.push(crate::services::plugin_install::installed_dir());
         if let Some(exe_dir) = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|p| p.to_path_buf()))

@@ -16,9 +16,26 @@ pub struct Opened {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
     Portal,
+    PortalUnavailable,
     X11,
     Gdi,
     Unsupported,
+}
+
+impl Platform {
+    pub fn available(self) -> bool {
+        matches!(self, Platform::Portal | Platform::X11 | Platform::Gdi)
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn portal_problem() -> Option<&'static str> {
+    crate::pwlib::load().err()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn portal_problem() -> Option<&'static str> {
+    None
 }
 
 pub fn platform() -> Platform {
@@ -31,7 +48,11 @@ pub fn platform() -> Platform {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind.eq_ignore_ascii_case("wayland"));
     if wayland {
-        Platform::Portal
+        if portal_problem().is_none() {
+            Platform::Portal
+        } else {
+            Platform::PortalUnavailable
+        }
     } else if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
         Platform::X11
     } else {
@@ -42,7 +63,7 @@ pub fn platform() -> Platform {
 #[cfg(target_os = "linux")]
 pub fn open(restore_token: Option<&str>, stopped: &dyn Fn() -> bool) -> Result<Opened, String> {
     match platform() {
-        Platform::Portal => crate::portal::open(restore_token, stopped),
+        Platform::Portal | Platform::PortalUnavailable => crate::portal::open(restore_token, stopped),
         Platform::X11 => crate::x11::open(),
         _ => Err("nenhuma sessão gráfica encontrada".into()),
     }

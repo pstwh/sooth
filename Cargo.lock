@@ -4132,6 +4132,7 @@ dependencies = [
  "sooth-time",
  "sooth-transcribe",
  "sooth-vault",
+ "toml_edit",
  "ureq",
  "vt100",
 ]
@@ -4222,6 +4223,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sooth-pipewire"
+version = "0.2.0"
+dependencies = [
+ "pipewire",
+]
+
+[[package]]
 name = "sooth-recordings"
 version = "0.2.0"
 dependencies = [
@@ -4238,7 +4246,7 @@ dependencies = [
  "async-io",
  "futures-lite",
  "libc",
- "pipewire",
+ "libloading",
  "webp",
  "windows",
  "x11rb 0.14.0",
@@ -4554,6 +4562,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

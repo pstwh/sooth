@@ -63,6 +63,25 @@ make lint
 
 As bibliotecas ficam em `../target/release/` (`libsooth_excalidraw.so` no Linux, `sooth_excalidraw.dll` no Windows), ao lado do executável `sooth`. O app procura plugins na pasta do próprio executável, em `plugins/` ao lado dele, em `~/.local/share/sooth/plugins`, nas pastas configuradas em Ajustes > Plugins e nas da variável `SOOTH_PLUGINS`. Em desenvolvimento, `make run` na raiz já carrega os plugins recém-compilados; `make install` copia tudo para `~/.local`.
 
+## Plugin fora deste repositório
+
+Um plugin pode morar no próprio repositório e ser instalado por Ajustes > Plugins > Instalar plugin (repositório do GitHub ou pasta local). O pacote precisa ser `cdylib`, depender do `sooth-api` deste repositório e exportar o plugin com `sooth_api::export_plugin!`:
+
+```toml
+[package]
+name = "sooth-meu-plugin"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sooth-api = { git = "https://github.com/pstwh/sooth", tag = "v0.2.0" }
+```
+
+Na instalação o sooth copia o pacote para dentro de uma cópia do próprio workspace, aponta as dependências dos crates do sooth (`sooth-api` e os outros de `sooth/crates`) para o código local, remove `[workspace]`, `[profile]` e `[patch]` do pacote e compila tudo com `cargo build --release --workspace`. Dependências com `workspace = true` usam as versões do workspace do sooth. Um repositório pode ter vários plugins: todo pacote `cdylib` que dependa de `sooth-api` (até três pastas de profundidade) é instalado. Se o plugin ativar features novas em crates usados pelo `sooth-api` (por exemplo `serde`), a impressão digital muda e o app recusa o plugin: evite mexer nas features desses crates.
+
 ## Compatibilidade binária
 
 Plugins em Rust compartilham tipos do egui com o app. O egui guarda estilos de widgets, estado de arrastar e soltar e outros dados indexados por `TypeId`, e o `TypeId` de um tipo só é igual entre dois binários quando o crate foi compilado exatamente com os mesmos metadados do Cargo. Na prática: o plugin precisa ser compilado no mesmo workspace e na mesma invocação (`cargo build --release --workspace`) que o app.

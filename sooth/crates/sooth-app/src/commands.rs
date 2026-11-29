@@ -681,6 +681,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
         "rescan-plugins" => {
             let dirs = app.settings.plugin_search_dirs();
             let before = app.plugins.plugins.len();
+            app.plugins.errors.clear();
             app.plugins.discover(&dirs, &app.settings.disabled_plugins);
             app.with_plugin_context(|plugins, cx| plugins.ensure_loaded(cx));
             let added = app.plugins.plugins.len() - before;

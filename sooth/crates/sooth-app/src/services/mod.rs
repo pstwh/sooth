@@ -4,6 +4,7 @@ pub mod kanban_board;
 pub mod legacy_import;
 pub mod mcp_http;
 pub mod pdf;
+pub mod plugin_install;
 pub mod recording;
 pub mod side_chat;
 pub mod sync;
