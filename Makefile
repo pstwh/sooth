@@ -1,7 +1,10 @@
 PREFIX ?= $(HOME)/.local
 BIN := $(PREFIX)/bin
 APPS := $(PREFIX)/share/applications
-ICONS := $(PREFIX)/share/icons/hicolor/256x256/apps
+HICOLOR := $(PREFIX)/share/icons/hicolor
+ICONS := $(HICOLOR)/512x512/apps
+OLD_ICON := $(HICOLOR)/256x256/apps/sooth.png
+REFRESH_ICONS = touch $(HICOLOR); if [ -f $(HICOLOR)/icon-theme.cache ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -f -t -q $(HICOLOR) || true; fi
 PLUGINS := $(PREFIX)/share/sooth/plugins
 LIBS := $(PREFIX)/lib/sooth
 VAULT ?=
@@ -32,7 +35,7 @@ fmt:
 	cargo fmt --all
 
 install: build
-	rm -f $(BIN)/truth $(BIN)/truth-asr-server $(BIN)/truth-mcp $(APPS)/truth.desktop $(ICONS)/truth.png
+	rm -f $(BIN)/truth $(BIN)/truth-asr-server $(BIN)/truth-mcp $(APPS)/truth.desktop $(HICOLOR)/256x256/apps/truth.png
 	install -d $(BIN) $(APPS) $(ICONS) $(PLUGINS) $(LIBS)
 	install -m 755 target/release/sooth $(BIN)/sooth
 	install -m 755 target/release/sooth-asr-server $(BIN)/sooth-asr-server
@@ -40,11 +43,14 @@ install: build
 	install -m 644 target/release/libsooth_*.so $(PLUGINS)/
 	install -m 644 target/release/libsoothpw.so $(LIBS)/
 	install -m 644 sooth/crates/sooth-app/assets/icon.png $(ICONS)/sooth.png
+	rm -f $(OLD_ICON)
+	$(REFRESH_ICONS)
 	git archive --format=tar.gz -o $(PREFIX)/share/sooth/source.tar.gz HEAD
 	sed "s|@BIN@|$(BIN)|g" sooth/packaging/sooth.desktop > $(APPS)/sooth.desktop
 
 uninstall:
-	rm -f $(BIN)/sooth $(BIN)/sooth-asr-server $(BIN)/sooth-mcp $(APPS)/sooth.desktop $(ICONS)/sooth.png
+	rm -f $(BIN)/sooth $(BIN)/sooth-asr-server $(BIN)/sooth-mcp $(APPS)/sooth.desktop $(ICONS)/sooth.png $(OLD_ICON)
+	$(REFRESH_ICONS)
 	rm -f $(PLUGINS)/libsooth_*.so $(LIBS)/libsoothpw.so $(PREFIX)/share/sooth/source.tar.gz
 
 dist:
