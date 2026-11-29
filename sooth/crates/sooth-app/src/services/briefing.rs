@@ -11,7 +11,7 @@ use crate::services::connections::{self, toml_string};
 use crate::services::terminal::which;
 use crate::settings::{self, McpServer};
 
-const READ_ONLY_TOOLS: [&str; 13] = [
+const READ_ONLY_TOOLS: [&str; 14] = [
     "vault_info",
     "search_notes",
     "read_note",
@@ -23,6 +23,7 @@ const READ_ONLY_TOOLS: [&str; 13] = [
     "list_tasks",
     "list_recordings",
     "time_report",
+    "work_context",
     "get_transcript",
     "list_bookmarks",
 ];

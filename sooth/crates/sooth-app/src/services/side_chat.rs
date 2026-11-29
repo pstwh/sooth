@@ -57,6 +57,7 @@ pub fn tool_label(name: &str) -> String {
         "list_tasks" => "Vendo as tarefas".into(),
         "get_transcript" | "list_recordings" | "recording_screens" => "Consultando gravações".into(),
         "time_report" => "Consultando o tempo registrado".into(),
+        "work_context" => "Reunindo o que foi feito".into(),
         "timesheet_projects" | "list_timesheet_drafts" => "Consultando os lançamentos".into(),
         "create_timesheet_draft" => "Criando rascunho de lançamento".into(),
         "delete_timesheet_draft" => "Removendo rascunho de lançamento".into(),

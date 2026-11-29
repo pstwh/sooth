@@ -415,6 +415,16 @@ pub fn definitions() -> Vec<Value> {
             &[],
         ),
         tool(
+            "work_context",
+            "Everything known about what the user did, day by day (max 62 days): time tracked on kanban cards, recordings with a transcript excerpt, hours already on Timesheet and timesheet drafts, and notes last edited that day. Best starting point to describe a period or prepare timesheet entries.",
+            json!({
+                "from": {"type": "string", "description": "YYYY-MM-DD, default today"},
+                "to": {"type": "string", "description": "YYYY-MM-DD, default same as from"},
+                "excerpt_chars": {"type": "integer", "description": "transcript excerpt per recording, default 600, 0 disables"}
+            }),
+            &[],
+        ),
+        tool(
             "timesheet_projects",
             "Timesheet projects known to sooth (cached from the Timesheet page), the user's favorite projects first, plus the work window. Use the ids in create_timesheet_draft.",
             json!({"query": {"type": "string", "description": "filter by project or client name"}}),
@@ -685,6 +695,7 @@ impl Brain {
             "get_transcript" => self.get_transcript(args),
             "recording_screens" => self.recording_screens(args),
             "time_report" => self.time_report(args),
+            "work_context" => self.work_context(args),
             "timesheet_projects" => self.timesheet_projects(args),
             "list_timesheet_drafts" => self.list_timesheet_drafts(args),
             "create_timesheet_draft" => self.create_timesheet_draft(args),
@@ -1403,6 +1414,93 @@ impl Brain {
         }))
     }
 
+    fn work_context(&self, args: &Value) -> ToolResult {
+        let (first, last) = Self::date_range(args)?;
+        if (last - first).num_days() > 61 {
+            return Err(fail("intervalo inválido (máximo de 62 dias)"));
+        }
+        let excerpt = opt_int(args, "excerpt_chars", 600).max(0) as usize;
+        let mut periods = sooth_time::read_range(&self.vault.root, first, last);
+        if let Some(active) = sooth_time::active(&self.vault.root) {
+            periods.push(active.into_period(Local::now()));
+        }
+        let sessions = sooth_recordings::list_for(&self.vault.root);
+        let cache = sooth_timesheet::Cache::load();
+        let drafts = sooth_timesheet::load_drafts(&self.vault.root);
+        let mut days = Vec::new();
+        let mut day = first;
+        while day <= last {
+            let items = sooth_time::day_summary(&periods, day);
+            let minutes: i64 = items.iter().map(|i| i.minutes).sum();
+            let recordings: Vec<Value> = sessions
+                .iter()
+                .filter(|s| s.started().is_some_and(|d| d.date_naive() == day))
+                .map(|s| {
+                    let mut value = self.session_json(s);
+                    if excerpt > 0
+                        && let Some(text) = s.transcript_text()
+                    {
+                        value["transcript_excerpt"] = json!(text.chars().take(excerpt).collect::<String>());
+                    }
+                    value["from"] = json!(s.started().map(|t| t.format("%H:%M").to_string()));
+                    value
+                })
+                .collect();
+            let timesheet: Vec<Value> = cache
+                .entries_between(day, day)
+                .iter()
+                .map(|e| json!({"start": e.start, "end": e.end, "project": e.project, "description": e.description}))
+                .collect();
+            let day_drafts: Vec<Value> = drafts
+                .iter()
+                .filter(|d| d.day() == day)
+                .map(|d| json!({"id": d.id, "start": d.start, "end": d.end(), "project": d.project_name, "description": d.description}))
+                .collect();
+            let mut edited: Vec<(&String, SystemTime)> = self
+                .vault
+                .notes
+                .keys()
+                .filter_map(|path| {
+                    let modified = self.vault.files.get(path)?.modified?;
+                    (local_date(Some(modified)) == Some(day)).then_some((path, modified))
+                })
+                .collect();
+            edited.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
+            let notes: Vec<&String> = edited.into_iter().take(20).map(|(path, _)| path).collect();
+            let empty =
+                minutes == 0 && recordings.is_empty() && timesheet.is_empty() && day_drafts.is_empty() && notes.is_empty();
+            if !empty {
+                days.push(json!({
+                    "date": day.format("%Y-%m-%d").to_string(),
+                    "weekday": day.format("%A").to_string(),
+                    "tracked_minutes": minutes,
+                    "cards": items.iter().map(|i| json!({
+                        "board": i.board,
+                        "card": i.title,
+                        "project": i.project,
+                        "minutes": i.minutes,
+                        "from": i.first.map(|t| t.format("%H:%M").to_string()),
+                        "until": i.last.map(|t| t.format("%H:%M").to_string()),
+                    })).collect::<Vec<_>>(),
+                    "recordings": recordings,
+                    "on_timesheet": timesheet,
+                    "timesheet_drafts": day_drafts,
+                    "notes_last_edited": notes,
+                }));
+            }
+            day = match day.succ_opt() {
+                Some(next) => next,
+                None => break,
+            };
+        }
+        Ok(json!({
+            "from": first.format("%Y-%m-%d").to_string(),
+            "to": last.format("%Y-%m-%d").to_string(),
+            "work_window": sooth_timesheet::work_window_text(),
+            "days": days,
+        }))
+    }
+
     fn date_range(args: &Value) -> Result<(NaiveDate, NaiveDate), ToolError> {
         let parse = |key: &str| -> Result<Option<NaiveDate>, ToolError> {
             match opt_text(args, key) {
@@ -1877,6 +1975,16 @@ mod tests {
         let report = ok(&mut brain, "time_report", json!({"from": day}));
         assert_eq!(report["days"][0]["cards"][0]["card"], "Pipeline");
         assert!(report["days"][0]["recordings"][0]["id"] == "20261127-090000");
+        let context = ok(&mut brain, "work_context", json!({"from": day}));
+        assert_eq!(context["days"][0]["cards"][0]["card"], "Pipeline");
+        assert_eq!(
+            context["days"][0]["recordings"][0]["transcript_excerpt"],
+            "[00:01] do arquivo"
+        );
+        assert_eq!(
+            context["days"][0]["recordings"][0]["from"],
+            started.format("%H:%M").to_string()
+        );
         let screens = ok(&mut brain, "recording_screens", json!({"id": "20261127-090000"}));
         assert_eq!(screens["frames"][0]["at"], "01:01");
         assert!(
