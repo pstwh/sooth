@@ -380,6 +380,7 @@ fn content_area(app: &mut App, ui: &mut Ui) {
                 plugins,
                 font_size: settings.editor_font_size,
                 readable: settings.readable_width,
+                split_ratio: settings.split_ratio,
                 dark: *dark,
                 requests,
                 bookmarked,

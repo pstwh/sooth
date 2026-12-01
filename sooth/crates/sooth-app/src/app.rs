@@ -1239,6 +1239,14 @@ impl App {
                 Request::Bookmark(path) => self.toggle_bookmark(&path),
                 Request::History(path) => self.open_history(&path),
                 Request::ExportPdf(path) => crate::views::export::open(self, &path),
+                Request::ToggleReadableWidth => {
+                    self.settings.readable_width = !self.settings.readable_width;
+                    self.save_settings();
+                }
+                Request::SplitRatio(ratio) => {
+                    self.settings.split_ratio = ratio;
+                    self.save_settings();
+                }
                 Request::Reveal(path) => {
                     if let Some(vault) = &self.vault {
                         media::open_external(&vault.abs(sooth_vault::parent_of(&path)));

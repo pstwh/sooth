@@ -388,7 +388,7 @@ fn general(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
         row(
             ui,
             "Largura de leitura",
-            "Limita o texto a uma coluna confortável",
+            "Limita o texto a uma coluna confortável nos modos Editar e Ler",
             |ui| {
                 if widgets::toggle(ui, &mut app.settings.readable_width).changed() {
                     app.save_settings();

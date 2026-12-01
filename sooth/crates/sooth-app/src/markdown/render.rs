@@ -1649,11 +1649,7 @@ fn table(ui: &mut Ui, aligns: &[Alignment], rows: &[Row], env: &mut Env<'_>) {
                         if row_index % 2 == 1 {
                             ui.painter().set(
                                 stripe,
-                                egui::Shape::rect_filled(
-                                    line.expand2(vec2(6.0, 2.0)),
-                                    4,
-                                    ui.visuals().faint_bg_color,
-                                ),
+                                egui::Shape::rect_filled(line.expand2(vec2(6.0, 2.0)), 4, ui.visuals().faint_bg_color),
                             );
                         }
                     }
@@ -1776,9 +1772,7 @@ fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
                 Ok(Some((texture, size))) => {
                     let shown = size * (ui.available_width() / size.x).min(1.0);
                     let response = ui
-                        .vertical_centered(|ui| {
-                            ui.add(egui::Image::new((texture.id(), shown)).sense(Sense::click()))
-                        })
+                        .vertical_centered(|ui| ui.add(egui::Image::new((texture.id(), shown)).sense(Sense::click())))
                         .inner
                         .on_hover_cursor(CursorIcon::ZoomIn)
                         .on_hover_text("Clique para ampliar");

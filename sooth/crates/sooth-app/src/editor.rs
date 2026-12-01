@@ -82,6 +82,7 @@ pub struct Cx<'a> {
     pub plugins: &'a mut PluginManager,
     pub font_size: f32,
     pub readable: bool,
+    pub split_ratio: f32,
     pub dark: bool,
     pub requests: &'a mut Vec<Request>,
     pub bookmarked: bool,
@@ -105,6 +106,8 @@ pub enum Request {
     History(String),
     Reveal(String),
     ExportPdf(String),
+    ToggleReadableWidth,
+    SplitRatio(f32),
 }
 
 impl NoteTab {
@@ -553,6 +556,17 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 }
             });
             ui.add_space(4.0);
+            if tab.mode == Mode::Reading {
+                let (icon, tip) = if cx.readable {
+                    (icons::CORNERS_OUT, "Usar toda a largura")
+                } else {
+                    (icons::CORNERS_IN, "Largura fixa de leitura")
+                };
+                if widgets::icon_button(ui, icon, tip).clicked() {
+                    cx.requests.push(Request::ToggleReadableWidth);
+                }
+                ui.add_space(4.0);
+            }
             let mut mode = tab.mode;
             if widgets::segmented(
                 ui,
@@ -728,20 +742,43 @@ pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| reading_view(ui, tab, cx));
         }
         Mode::Split => {
-            let half = available.width() / 2.0;
-            let left = egui::Rect::from_min_size(available.min, vec2(half - 6.0, available.height()));
-            let right = egui::Rect::from_min_size(
-                available.min + vec2(half + 6.0, 0.0),
-                vec2(half - 6.0, available.height()),
-            );
+            let live_id = Id::unique("split-ratio-live");
+            let ratio = ui
+                .data(|d| d.get_temp::<f32>(live_id))
+                .unwrap_or(cx.split_ratio)
+                .clamp(SPLIT_MIN, 1.0 - SPLIT_MIN);
+            let divider_x = available.min.x + available.width() * ratio;
+            let left = egui::Rect::from_min_max(available.min, egui::pos2(divider_x - 6.0, available.max.y));
+            let right = egui::Rect::from_min_max(egui::pos2(divider_x + 6.0, available.min.y), available.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
                 source_view(ui, tab, cx, jump)
             });
+            let handle = egui::Rect::from_x_y_ranges(divider_x - 4.0..=divider_x + 4.0, available.y_range());
+            let response = ui
+                .interact(handle, Id::unique("split-divider"), Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+            if response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                let dragged = ((pointer.x - available.min.x) / available.width()).clamp(SPLIT_MIN, 1.0 - SPLIT_MIN);
+                ui.data_mut(|d| d.insert_temp(live_id, dragged));
+            }
+            if response.drag_stopped() {
+                cx.requests.push(Request::SplitRatio(ratio));
+                ui.data_mut(|d| d.remove::<f32>(live_id));
+            }
+            if response.double_clicked() {
+                cx.requests.push(Request::SplitRatio(0.5));
+            }
             let palette = Palette::of(ui.ctx());
+            let active = response.hovered() || response.dragged();
             ui.painter().vline(
-                available.min.x + half,
+                divider_x,
                 available.y_range(),
-                egui::Stroke::new(1.0, palette.separator),
+                egui::Stroke::new(
+                    if active { 2.0 } else { 1.0 },
+                    if active { palette.accent } else { palette.separator },
+                ),
             );
             ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| reading_view(ui, tab, cx));
         }
@@ -749,9 +786,39 @@ pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
     ui.allocate_rect(available, Sense::hover());
 }
 
-fn content_width(ui: &Ui, readable: bool) -> f32 {
+const SPLIT_MIN: f32 = 0.2;
+const READABLE_WIDTH: f32 = 760.0;
+
+fn content_width(ui: &Ui, tab: &NoteTab, cx: &Cx<'_>) -> f32 {
     let available = ui.available_width() - 8.0;
-    if readable { available.min(760.0) } else { available }
+    if cx.readable && tab.mode != Mode::Split {
+        available.min(READABLE_WIDTH)
+    } else {
+        available
+    }
+}
+
+fn centered_column<R>(ui: &mut Ui, width: f32, top: i8, bottom: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let margin = ((ui.available_width() - width) / 2.0).max(0.0);
+    ui.horizontal_top(|ui| {
+        ui.add_space(margin);
+        ui.vertical(|ui| {
+            Frame::new()
+                .inner_margin(Margin {
+                    left: 0,
+                    right: 0,
+                    top,
+                    bottom,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    add(ui)
+                })
+                .inner
+        })
+        .inner
+    })
+    .inner
 }
 
 fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
@@ -764,43 +831,34 @@ fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
         .id_salt(("reading", &tab.path))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let width = content_width(ui, cx.readable);
-            let margin = ((ui.available_width() - width) / 2.0).max(0.0);
-            Frame::new()
-                .inner_margin(Margin {
-                    left: margin as i8,
-                    right: 0,
-                    top: 8,
-                    bottom: 80,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(width);
-                    if tab.mode == Mode::Reading {
-                        inline_title(ui, tab, cx, width);
-                    }
-                    tab.heading_marks.clear();
-                    let mut marks = Vec::new();
-                    let mut env = Env {
-                        vault: cx.vault,
-                        media: cx.media,
-                        actions: cx.actions,
-                        plugins: Some(cx.plugins),
-                        source: &tab.path,
-                        depth: 0,
-                        font_size: cx.font_size,
-                        dark: cx.dark,
-                        heading_marks: Some(&mut marks),
-                    };
-                    let text = tab.text.clone();
-                    render::render(ui, &text, &mut env, 0);
-                    if let Some(line) = scroll_target
-                        && let Some((_, y)) = marks.iter().rev().find(|(l, _)| *l <= line).or(marks.first())
-                    {
-                        let rect = egui::Rect::from_min_size(egui::pos2(ui.min_rect().min.x, *y), vec2(10.0, 40.0));
-                        ui.scroll_to_rect(rect, Some(Align::TOP));
-                    }
-                    tab.heading_marks = marks;
-                });
+            let width = content_width(ui, tab, cx);
+            centered_column(ui, width, 8, 80, |ui| {
+                if tab.mode == Mode::Reading {
+                    inline_title(ui, tab, cx, width);
+                }
+                tab.heading_marks.clear();
+                let mut marks = Vec::new();
+                let mut env = Env {
+                    vault: cx.vault,
+                    media: cx.media,
+                    actions: cx.actions,
+                    plugins: Some(cx.plugins),
+                    source: &tab.path,
+                    depth: 0,
+                    font_size: cx.font_size,
+                    dark: cx.dark,
+                    heading_marks: Some(&mut marks),
+                };
+                let text = tab.text.clone();
+                render::render(ui, &text, &mut env, 0);
+                if let Some(line) = scroll_target
+                    && let Some((_, y)) = marks.iter().rev().find(|(l, _)| *l <= line).or(marks.first())
+                {
+                    let rect = egui::Rect::from_min_size(egui::pos2(ui.min_rect().min.x, *y), vec2(10.0, 40.0));
+                    ui.scroll_to_rect(rect, Some(Align::TOP));
+                }
+                tab.heading_marks = marks;
+            });
         });
 }
 
@@ -962,77 +1020,68 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
         .id_salt(("source", &tab.path))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let width = content_width(ui, cx.readable);
-            let margin = ((ui.available_width() - width) / 2.0).max(0.0);
-            Frame::new()
-                .inner_margin(Margin {
-                    left: margin as i8,
-                    right: 0,
-                    top: 8,
-                    bottom: 0,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(width);
-                    inline_title(ui, tab, cx, width);
-                    let cache = &mut tab.job_cache;
-                    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
-                        let text = buffer.as_str();
-                        let key = job_key(text, wrap, dark, font_size, &query);
-                        if cache.0 != key {
-                            let mut job = highlight::highlight(text, &palette, font_size, wrap);
-                            mark_matches(&mut job, &query, &palette);
-                            *cache = (key, job);
-                        }
-                        ui.painter().layout_job(cache.1.clone())
-                    };
-                    let min_height = (ui.available_height() - 40.0).max(200.0);
-                    let edit = TextEdit::multiline(&mut tab.text)
-                        .id(id)
-                        .frame(Frame::NONE)
-                        .margin(Margin::ZERO)
-                        .desired_width(width)
-                        .min_size(vec2(width, min_height))
-                        .lock_focus(true)
-                        .layouter(&mut layouter);
-                    let result = edit.show(ui);
-                    let rest = ui.allocate_rect(
-                        egui::Rect::from_min_size(ui.cursor().min, vec2(width, 200.0)),
-                        Sense::click(),
+            let width = content_width(ui, tab, cx);
+            centered_column(ui, width, 8, 0, |ui| {
+                inline_title(ui, tab, cx, width);
+                let cache = &mut tab.job_cache;
+                let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
+                    let text = buffer.as_str();
+                    let key = job_key(text, wrap, dark, font_size, &query);
+                    if cache.0 != key {
+                        let mut job = highlight::highlight(text, &palette, font_size, wrap);
+                        mark_matches(&mut job, &query, &palette);
+                        *cache = (key, job);
+                    }
+                    ui.painter().layout_job(cache.1.clone())
+                };
+                let min_height = (ui.available_height() - 40.0).max(200.0);
+                let edit = TextEdit::multiline(&mut tab.text)
+                    .id(id)
+                    .frame(Frame::NONE)
+                    .margin(Margin::ZERO)
+                    .desired_width(width)
+                    .min_size(vec2(width, min_height))
+                    .lock_focus(true)
+                    .layouter(&mut layouter);
+                let result = edit.show(ui);
+                let rest = ui.allocate_rect(
+                    egui::Rect::from_min_size(ui.cursor().min, vec2(width, 200.0)),
+                    Sense::click(),
+                );
+                if rest.clicked() {
+                    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                    let end = tab.text.chars().count();
+                    state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(end))));
+                    state.store(ui.ctx(), id);
+                    ui.memory_mut(|m| m.request_focus(id));
+                }
+                if let Some(line) = scroll_line {
+                    let char_index = tab
+                        .text
+                        .split_inclusive('\n')
+                        .take(line)
+                        .map(|l| l.chars().count())
+                        .sum::<usize>();
+                    let pos = result.galley.pos_from_cursor(CCursor::new(char_index));
+                    let target = pos.translate(result.galley_pos.to_vec2());
+                    ui.scroll_to_rect(target.expand2(vec2(0.0, 60.0)), Some(Align::Center));
+                    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                    state
+                        .cursor
+                        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index))));
+                    state.store(ui.ctx(), id);
+                }
+                if jump.is_some()
+                    && let Some(range) = result.cursor_range
+                {
+                    let pos = result.galley.pos_from_cursor(range.primary);
+                    ui.scroll_to_rect(
+                        pos.translate(result.galley_pos.to_vec2()).expand(40.0),
+                        Some(Align::Center),
                     );
-                    if rest.clicked() {
-                        let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                        let end = tab.text.chars().count();
-                        state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(end))));
-                        state.store(ui.ctx(), id);
-                        ui.memory_mut(|m| m.request_focus(id));
-                    }
-                    if let Some(line) = scroll_line {
-                        let char_index = tab
-                            .text
-                            .split_inclusive('\n')
-                            .take(line)
-                            .map(|l| l.chars().count())
-                            .sum::<usize>();
-                        let pos = result.galley.pos_from_cursor(CCursor::new(char_index));
-                        let target = pos.translate(result.galley_pos.to_vec2());
-                        ui.scroll_to_rect(target.expand2(vec2(0.0, 60.0)), Some(Align::Center));
-                        let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                        state
-                            .cursor
-                            .set_char_range(Some(CCursorRange::one(CCursor::new(char_index))));
-                        state.store(ui.ctx(), id);
-                    }
-                    if jump.is_some()
-                        && let Some(range) = result.cursor_range
-                    {
-                        let pos = result.galley.pos_from_cursor(range.primary);
-                        ui.scroll_to_rect(
-                            pos.translate(result.galley_pos.to_vec2()).expand(40.0),
-                            Some(Align::Center),
-                        );
-                    }
-                    output = Some(result);
-                });
+                }
+                output = Some(result);
+            });
         });
     let Some(output) = output else {
         return;

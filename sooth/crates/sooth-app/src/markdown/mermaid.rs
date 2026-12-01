@@ -89,7 +89,11 @@ fn draw(source: &str, dark: bool, background: Color32) -> Result<(ColorImage, Ve
     let width = (size.x * scale).ceil() as u32;
     let height = (size.y * scale).ceil() as u32;
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("diagrama grande demais")?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     let image = ColorImage::from_rgba_premultiplied([width as usize, height as usize], pixmap.data());
     Ok((image, size))
 }
