@@ -8,6 +8,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{EmbedRequest, icons, widgets};
 use sooth_vault::{FileKind, Vault, parse};
 
+use super::mermaid;
 use crate::media::Media;
 use crate::memo::{TextCache, cached, key_of};
 use crate::plugins::{self, HostAction, PluginManager};
@@ -1325,7 +1326,11 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
                     return;
                 }
             }
-            code_block(ui, lang, text, base);
+            if lang == "mermaid" {
+                mermaid_block(ui, text, base, env.dark);
+            } else {
+                code_block(ui, lang, text, base);
+            }
             ui.add_space(base * 0.55);
         }
         Block::Quote(blocks) => {
@@ -1481,43 +1486,7 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
             ui.add_space(base * 0.3);
         }
         Block::Table { aligns, rows } => {
-            egui::ScrollArea::horizontal()
-                .id_salt(ui.scope_id().with(("table", rows.len(), env.depth)))
-                .show(ui, |ui| {
-                    Frame::new()
-                        .stroke(Stroke::new(1.0, palette.separator))
-                        .corner_radius(8)
-                        .inner_margin(Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            egui::Grid::new(ui.scope_id().with("grid"))
-                                .striped(true)
-                                .spacing(vec2(16.0, 6.0))
-                                .min_col_width(60.0)
-                                .show(ui, |ui| {
-                                    for (row_index, row) in rows.iter().enumerate() {
-                                        for (col, cell) in row.iter().enumerate() {
-                                            let align = aligns.get(col).copied().unwrap_or(Alignment::None);
-                                            let layout = match align {
-                                                Alignment::Center => Layout::top_down(Align::Center),
-                                                Alignment::Right => Layout::top_down(Align::Max),
-                                                _ => Layout::top_down(Align::Min),
-                                            };
-                                            ui.with_layout(layout, |ui| {
-                                                ui.set_max_width(360.0);
-                                                ui.add_space(2.0);
-                                                let font = if row_index == 0 {
-                                                    theme::semibold(base * 0.95)
-                                                } else {
-                                                    theme::regular(base * 0.95)
-                                                };
-                                                show_inlines(ui, cell, font, palette.text, env);
-                                            });
-                                        }
-                                        ui.end_row();
-                                    }
-                                });
-                        });
-                });
+            table(ui, aligns, rows, env);
             ui.add_space(base * 0.6);
         }
         Block::Rule => {
@@ -1560,6 +1529,136 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
             }
         }
     }
+}
+
+const TABLE_GAP: f32 = 16.0;
+const TABLE_MAX_WORD: f32 = 220.0;
+
+fn column_widths(natural: &[f32], minimum: &[f32], available: f32) -> Vec<f32> {
+    if natural.iter().sum::<f32>() <= available {
+        return natural.to_vec();
+    }
+    let floor: Vec<f32> = natural
+        .iter()
+        .zip(minimum)
+        .map(|(&natural, &minimum)| minimum.min(natural).min(TABLE_MAX_WORD))
+        .collect();
+    if floor.iter().sum::<f32>() >= available {
+        return floor;
+    }
+    let mut widths: Vec<Option<f32>> = vec![None; natural.len()];
+    loop {
+        let fixed: f32 = widths.iter().flatten().sum();
+        let open: Vec<usize> = (0..natural.len()).filter(|&col| widths[col].is_none()).collect();
+        if open.is_empty() {
+            break;
+        }
+        let remaining = (available - fixed).max(0.0);
+        let wanted: f32 = open.iter().map(|&col| natural[col]).sum();
+        let share = |col: usize| remaining * natural[col] / wanted.max(1.0);
+        let mut changed = false;
+        for &col in &open {
+            if share(col) < floor[col] {
+                widths[col] = Some(floor[col]);
+                changed = true;
+            } else if share(col) >= natural[col] {
+                widths[col] = Some(natural[col]);
+                changed = true;
+            }
+        }
+        if !changed {
+            for &col in &open {
+                widths[col] = Some(share(col));
+            }
+            break;
+        }
+    }
+    widths.into_iter().map(|width| width.unwrap_or(0.0)).collect()
+}
+
+fn table(ui: &mut Ui, aligns: &[Alignment], rows: &[Row], env: &mut Env<'_>) {
+    let palette = Palette::of(ui.ctx());
+    let base = env.font_size;
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if columns == 0 {
+        return;
+    }
+    let font_of = |row_index: usize| {
+        if row_index == 0 {
+            theme::semibold(base * 0.95)
+        } else {
+            theme::regular(base * 0.95)
+        }
+    };
+    let mut natural = vec![0.0f32; columns];
+    let mut minimum = vec![0.0f32; columns];
+    for (row_index, row) in rows.iter().enumerate() {
+        for (col, cell) in row.iter().enumerate() {
+            let (job, _) = inline_job(cell, font_of(row_index), palette.text, env, &palette, f32::INFINITY);
+            let longest_word = job
+                .text
+                .split_whitespace()
+                .max_by_key(|word| word.chars().count())
+                .unwrap_or("")
+                .to_string();
+            let width = ui.painter().layout_job(job).size().x.ceil() + 1.0;
+            natural[col] = natural[col].max(width);
+            let word = ui
+                .painter()
+                .layout_no_wrap(longest_word, font_of(row_index), palette.text)
+                .size()
+                .x
+                .ceil()
+                + 1.0;
+            minimum[col] = minimum[col].max(word);
+        }
+    }
+    let margin = Margin::symmetric(10, 6);
+    let chrome = margin.sum().x + 2.0 + TABLE_GAP * (columns - 1) as f32;
+    let widths = column_widths(&natural, &minimum, (ui.available_width() - chrome).max(60.0));
+    egui::ScrollArea::horizontal()
+        .id_salt(ui.scope_id().with(("table", rows.len(), env.depth)))
+        .show(ui, |ui| {
+            Frame::new()
+                .stroke(Stroke::new(1.0, palette.separator))
+                .corner_radius(8)
+                .inner_margin(margin)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(TABLE_GAP, 6.0);
+                    for (row_index, row) in rows.iter().enumerate() {
+                        let stripe = ui.painter().add(egui::Shape::Noop);
+                        let line = ui
+                            .horizontal_top(|ui| {
+                                for (col, width) in widths.iter().copied().enumerate() {
+                                    let layout = match aligns.get(col).copied().unwrap_or(Alignment::None) {
+                                        Alignment::Center => Layout::top_down(Align::Center),
+                                        Alignment::Right => Layout::top_down(Align::Max),
+                                        _ => Layout::top_down(Align::Min),
+                                    };
+                                    ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+                                        ui.set_width(width);
+                                        ui.add_space(2.0);
+                                        if let Some(cell) = row.get(col) {
+                                            show_inlines(ui, cell, font_of(row_index), palette.text, env);
+                                        }
+                                    });
+                                }
+                            })
+                            .response
+                            .rect;
+                        if row_index % 2 == 1 {
+                            ui.painter().set(
+                                stripe,
+                                egui::Shape::rect_filled(
+                                    line.expand2(vec2(6.0, 2.0)),
+                                    4,
+                                    ui.visuals().faint_bg_color,
+                                ),
+                            );
+                        }
+                    }
+                });
+        });
 }
 
 fn strip_html(html: &str) -> String {
@@ -1627,6 +1726,114 @@ pub fn code_block(ui: &mut Ui, lang: &str, text: &str, base: f32) {
                 .wrap(),
             );
         });
+}
+
+fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
+    let palette = Palette::of(ui.ctx());
+    let source = text.trim_end_matches('\n');
+    let key = key_of((source, dark));
+    let code_id = egui::Id::unique(("mermaid-code", key));
+    let zoom_id = egui::Id::unique(("mermaid-zoom", key));
+    let mut show_code = ui.data(|d| d.get_temp::<bool>(code_id)).unwrap_or(false);
+    Frame::new()
+        .fill(palette.code_bg)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("MERMAID")
+                        .font(theme::mono_medium(10.5))
+                        .color(palette.text_tertiary),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::icon_button_ex(ui, icons::COPY, "Copiar", 20.0, None).clicked() {
+                        ui.ctx().copy_text(source.to_string());
+                    }
+                    let (icon, tip) = if show_code {
+                        (icons::TREE_STRUCTURE, "Ver diagrama")
+                    } else {
+                        (icons::CODE, "Ver código")
+                    };
+                    if widgets::icon_button_ex(ui, icon, tip, 20.0, None).clicked() {
+                        show_code = !show_code;
+                        ui.data_mut(|d| d.insert_temp(code_id, show_code));
+                    }
+                });
+            });
+            let code = |ui: &mut Ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(source).font(theme::mono(base * 0.86)).color(palette.text)).wrap(),
+                );
+            };
+            if show_code {
+                code(ui);
+                return;
+            }
+            let slot = mermaid::diagram(ui, source, dark, palette.code_bg);
+            match mermaid::texture(ui, &slot, key) {
+                Ok(Some((texture, size))) => {
+                    let shown = size * (ui.available_width() / size.x).min(1.0);
+                    let response = ui
+                        .vertical_centered(|ui| {
+                            ui.add(egui::Image::new((texture.id(), shown)).sense(Sense::click()))
+                        })
+                        .inner
+                        .on_hover_cursor(CursorIcon::ZoomIn)
+                        .on_hover_text("Clique para ampliar");
+                    if response.clicked() {
+                        ui.data_mut(|d| d.insert_temp(zoom_id, true));
+                    }
+                    if ui.data(|d| d.get_temp::<bool>(zoom_id)).unwrap_or(false) {
+                        mermaid_zoom(ui.ctx(), zoom_id, &texture, size);
+                    }
+                }
+                Ok(None) => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(14.0));
+                        ui.label(
+                            RichText::new("Desenhando diagrama…")
+                                .font(theme::regular(base * 0.9))
+                                .color(palette.text_secondary),
+                        );
+                    });
+                }
+                Err(error) => {
+                    ui.label(
+                        RichText::new(format!("Não foi possível desenhar o diagrama: {error}"))
+                            .font(theme::regular(base * 0.85))
+                            .color(palette.red),
+                    );
+                    ui.add_space(4.0);
+                    code(ui);
+                }
+            }
+        });
+}
+
+fn mermaid_zoom(ctx: &egui::Context, zoom_id: egui::Id, texture: &egui::TextureHandle, size: egui::Vec2) {
+    let screen = ctx.content_rect().size() * 0.9;
+    let fit = (screen.x / size.x).min(screen.y / size.y);
+    let scale = fit.clamp(0.8, 1.5);
+    let viewport = (size * scale).min(screen);
+    let mut close = false;
+    let modal = egui::Modal::new(zoom_id.with("modal")).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close = widgets::icon_button(ui, icons::X, "Fechar").clicked();
+            });
+        });
+        egui::ScrollArea::both()
+            .max_width(viewport.x)
+            .max_height(viewport.y)
+            .min_scrolled_width(viewport.x)
+            .min_scrolled_height(viewport.y)
+            .show(ui, |ui| ui.add(egui::Image::new((texture.id(), size * scale))));
+    });
+    if close || modal.should_close() {
+        ctx.data_mut(|d| d.remove::<bool>(zoom_id));
+    }
 }
 
 fn render_paragraph(ui: &mut Ui, inlines: &[Inline], env: &mut Env<'_>) {
@@ -1966,6 +2173,18 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_columns_fit_the_available_width() {
+        let roomy = column_widths(&[30.0, 120.0, 200.0], &[30.0, 60.0, 80.0], 1000.0);
+        assert_eq!(roomy, vec![30.0, 120.0, 200.0]);
+        let widths = column_widths(&[30.0, 170.0, 420.0, 430.0], &[30.0, 110.0, 90.0, 95.0], 500.0);
+        assert_eq!(widths[0], 30.0);
+        assert!(widths[1] >= 110.0);
+        assert!((widths.iter().sum::<f32>() - 500.0).abs() < 0.5);
+        let squeezed = column_widths(&[400.0, 400.0, 400.0], &[120.0, 120.0, 900.0], 150.0);
+        assert_eq!(squeezed, vec![120.0, 120.0, TABLE_MAX_WORD]);
+    }
 
     fn kinds(blocks: &[Block]) -> Vec<&'static str> {
         blocks
