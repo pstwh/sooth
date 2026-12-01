@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "excalidraw-format"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2530,7 +2530,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "mcp-client"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde_json",
  "ureq",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde_json",
  "tiny_http",
@@ -3165,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "oggopus"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "opus",
  "serde_json",
@@ -4272,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "sooth"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4310,7 +4310,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-api"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ahash",
  "egui",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-asr-server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -4333,7 +4333,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-audio"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cpal",
  "libpulse-binding",
@@ -4345,7 +4345,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-canvas"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "image",
  "serde",
@@ -4355,7 +4355,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-excalidraw"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4368,7 +4368,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-kanban"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "serde",
@@ -4380,7 +4380,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-mcp"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "excalidraw-format",
@@ -4397,14 +4397,14 @@ dependencies = [
 
 [[package]]
 name = "sooth-pipewire"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "pipewire",
 ]
 
 [[package]]
 name = "sooth-recordings"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "serde",
@@ -4413,7 +4413,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-screen"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ashpd",
  "async-io",
@@ -4427,7 +4427,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-sync"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4437,7 +4437,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-time"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "serde",
@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-tools"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "libloading",
  "serde_json",
@@ -4454,7 +4454,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-transcribe"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4464,7 +4464,7 @@ dependencies = [
 
 [[package]]
 name = "sooth-vault"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "regex",
