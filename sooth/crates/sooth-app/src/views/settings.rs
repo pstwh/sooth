@@ -396,6 +396,17 @@ fn general(app: &mut App, ui: &mut Ui, ctx: &egui::Context) {
             },
         );
         widgets::separator(ui);
+        row(
+            ui,
+            "Rolagem sincronizada no Dividir",
+            "Rolar o editor ou a prévia leva o outro lado ao mesmo trecho",
+            |ui| {
+                if widgets::toggle(ui, &mut app.settings.split_sync).changed() {
+                    app.save_settings();
+                }
+            },
+        );
+        widgets::separator(ui);
         row(ui, "Modo padrão ao abrir notas", "", |ui| {
             let mut mode = app.settings.default_mode.clone();
             if combo(

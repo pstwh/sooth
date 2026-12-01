@@ -71,8 +71,96 @@ pub struct NoteTab {
     pub cursor_line: usize,
     completion: Option<Completion>,
     job_cache: (u64, LayoutJob),
-    heading_marks: Vec<(usize, f32)>,
+    sync: ScrollSync,
     dismissed_completion_at: Option<usize>,
+}
+
+#[derive(Default)]
+struct Pane {
+    offset: f32,
+    last: f32,
+    max: f32,
+    pending: Option<f32>,
+    expected: Option<f32>,
+}
+
+impl Pane {
+    fn record(&mut self, output: &egui::scroll_area::ScrollAreaOutput<()>) {
+        self.offset = output.state.clamped_offset().y;
+        self.max = (output.content_size.y - output.inner_rect.height()).max(0.0);
+    }
+
+    fn moved_by_user(&mut self) -> bool {
+        let changed = (self.offset - self.last).abs() > 0.5;
+        let ours = self.expected.take().is_some_and(|e| (self.offset - e).abs() <= 1.0);
+        self.last = self.offset;
+        changed && !ours
+    }
+
+    fn follow(&mut self, target: f32) {
+        let target = target.clamp(0.0, self.max);
+        if (target - self.offset).abs() > 0.5 {
+            self.pending = Some(target);
+            self.expected = Some(target);
+        }
+    }
+}
+
+#[derive(Default)]
+struct ScrollSync {
+    reading_lines: Vec<(usize, f32)>,
+    pairs: Vec<(f32, f32)>,
+    source: Pane,
+    reading: Pane,
+}
+
+fn interpolate(pairs: &[(f32, f32)], value: f32, forward: bool) -> f32 {
+    let key = |pair: &(f32, f32)| if forward { pair.0 } else { pair.1 };
+    let other = |pair: &(f32, f32)| if forward { pair.1 } else { pair.0 };
+    let index = pairs.partition_point(|pair| key(pair) <= value);
+    match (index.checked_sub(1).and_then(|i| pairs.get(i)), pairs.get(index)) {
+        (Some(low), Some(high)) => {
+            let span = key(high) - key(low);
+            let t = if span > 0.0 { (value - key(low)) / span } else { 0.0 };
+            other(low) + (other(high) - other(low)) * t
+        }
+        (Some(low), None) => other(low),
+        (None, Some(high)) => other(high),
+        (None, None) => value,
+    }
+}
+
+fn monotonic_pairs(mut pairs: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut kept: Vec<(f32, f32)> = Vec::with_capacity(pairs.len());
+    for pair in pairs {
+        if kept.last().is_none_or(|last| pair.0 > last.0 && pair.1 > last.1) {
+            kept.push(pair);
+        }
+    }
+    kept
+}
+
+impl ScrollSync {
+    fn update(&mut self) {
+        let source_moved = self.source.moved_by_user();
+        let reading_moved = self.reading.moved_by_user();
+        if source_moved {
+            let target = if self.source.offset >= self.source.max - 1.0 {
+                self.reading.max
+            } else {
+                interpolate(&self.pairs, self.source.offset, true)
+            };
+            self.reading.follow(target);
+        } else if reading_moved {
+            let target = if self.reading.offset >= self.reading.max - 1.0 {
+                self.source.max
+            } else {
+                interpolate(&self.pairs, self.reading.offset, false)
+            };
+            self.source.follow(target);
+        }
+    }
 }
 
 pub struct Cx<'a> {
@@ -83,6 +171,7 @@ pub struct Cx<'a> {
     pub font_size: f32,
     pub readable: bool,
     pub split_ratio: f32,
+    pub split_sync: bool,
     pub dark: bool,
     pub requests: &'a mut Vec<Request>,
     pub bookmarked: bool,
@@ -107,6 +196,7 @@ pub enum Request {
     Reveal(String),
     ExportPdf(String),
     ToggleReadableWidth,
+    ToggleSplitSync,
     SplitRatio(f32),
 }
 
@@ -127,7 +217,7 @@ impl NoteTab {
             cursor_line: 0,
             completion: None,
             job_cache: (0, LayoutJob::default()),
-            heading_marks: Vec::new(),
+            sync: ScrollSync::default(),
             dismissed_completion_at: None,
         }
     }
@@ -556,6 +646,17 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 }
             });
             ui.add_space(4.0);
+            if tab.mode == Mode::Split {
+                let (color, tip) = if cx.split_sync {
+                    (Some(palette.accent), "Rolagem sincronizada: ligada")
+                } else {
+                    (None, "Rolagem sincronizada: desligada")
+                };
+                if widgets::icon_button_ex(ui, icons::ARROWS_DOWN_UP, tip, 24.0, color).clicked() {
+                    cx.requests.push(Request::ToggleSplitSync);
+                }
+                ui.add_space(4.0);
+            }
             if tab.mode == Mode::Reading {
                 let (icon, tip) = if cx.readable {
                     (icons::CORNERS_OUT, "Usar toda a largura")
@@ -781,6 +882,12 @@ pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 ),
             );
             ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| reading_view(ui, tab, cx));
+            if cx.split_sync {
+                tab.sync.update();
+                if tab.sync.source.pending.is_some() || tab.sync.reading.pending.is_some() {
+                    ui.ctx().request_repaint();
+                }
+            }
         }
     }
     ui.allocate_rect(available, Sense::hover());
@@ -827,39 +934,66 @@ fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
     } else {
         None
     };
-    ScrollArea::vertical()
+    let mut area = ScrollArea::vertical()
         .id_salt(("reading", &tab.path))
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let width = content_width(ui, tab, cx);
-            centered_column(ui, width, 8, 80, |ui| {
-                if tab.mode == Mode::Reading {
-                    inline_title(ui, tab, cx, width);
-                }
-                tab.heading_marks.clear();
-                let mut marks = Vec::new();
-                let mut env = Env {
-                    vault: cx.vault,
-                    media: cx.media,
-                    actions: cx.actions,
-                    plugins: Some(cx.plugins),
-                    source: &tab.path,
-                    depth: 0,
-                    font_size: cx.font_size,
-                    dark: cx.dark,
-                    heading_marks: Some(&mut marks),
-                };
-                let text = tab.text.clone();
-                render::render(ui, &text, &mut env, 0);
-                if let Some(line) = scroll_target
-                    && let Some((_, y)) = marks.iter().rev().find(|(l, _)| *l <= line).or(marks.first())
-                {
-                    let rect = egui::Rect::from_min_size(egui::pos2(ui.min_rect().min.x, *y), vec2(10.0, 40.0));
-                    ui.scroll_to_rect(rect, Some(Align::TOP));
-                }
-                tab.heading_marks = marks;
-            });
+        .auto_shrink([false, false]);
+    if let Some(offset) = tab.sync.reading.pending.take() {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let output = area.show(ui, |ui| {
+        let content_top = ui.min_rect().min.y;
+        let width = content_width(ui, tab, cx);
+        centered_column(ui, width, 8, 80, |ui| {
+            if tab.mode == Mode::Reading {
+                inline_title(ui, tab, cx, width);
+            }
+            let mut marks = Vec::new();
+            let mut env = Env {
+                vault: cx.vault,
+                media: cx.media,
+                actions: cx.actions,
+                plugins: Some(cx.plugins),
+                source: &tab.path,
+                depth: 0,
+                font_size: cx.font_size,
+                dark: cx.dark,
+                line_marks: Some(&mut marks),
+            };
+            let text = tab.text.clone();
+            render::render(ui, &text, &mut env, 0);
+            if let Some(line) = scroll_target
+                && let Some((_, y)) = marks.iter().rev().find(|(l, _)| *l <= line).or(marks.first())
+            {
+                let rect = egui::Rect::from_min_size(egui::pos2(ui.min_rect().min.x, *y), vec2(10.0, 40.0));
+                ui.scroll_to_rect(rect, Some(Align::TOP));
+            }
+            tab.sync.reading_lines = marks.into_iter().map(|(line, y)| (line, y - content_top)).collect();
         });
+    });
+    tab.sync.reading.record(&output);
+}
+
+fn source_pairs(
+    text: &str,
+    reading_lines: &[(usize, f32)],
+    result: &egui::text_edit::TextEditOutput,
+    content_top: f32,
+) -> Vec<(f32, f32)> {
+    let mut line_starts = Vec::new();
+    let mut chars = 0usize;
+    for line in text.split_inclusive('\n') {
+        line_starts.push(chars);
+        chars += line.chars().count();
+    }
+    let top = result.galley_pos.y - content_top;
+    let mut pairs = vec![(0.0, 0.0)];
+    for &(line, reading_y) in reading_lines {
+        if let Some(&start) = line_starts.get(line) {
+            let source_y = top + result.galley.pos_from_cursor(CCursor::new(start)).min.y;
+            pairs.push((source_y, reading_y));
+        }
+    }
+    monotonic_pairs(pairs)
 }
 
 fn handle_keys(ui: &mut Ui, tab: &mut NoteTab, id: Id) -> bool {
@@ -1016,73 +1150,82 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
         None
     };
     let mut output = None;
-    ScrollArea::vertical()
+    let mut area = ScrollArea::vertical()
         .id_salt(("source", &tab.path))
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let width = content_width(ui, tab, cx);
-            centered_column(ui, width, 8, 0, |ui| {
-                inline_title(ui, tab, cx, width);
-                let cache = &mut tab.job_cache;
-                let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
-                    let text = buffer.as_str();
-                    let key = job_key(text, wrap, dark, font_size, &query);
-                    if cache.0 != key {
-                        let mut job = highlight::highlight(text, &palette, font_size, wrap);
-                        mark_matches(&mut job, &query, &palette);
-                        *cache = (key, job);
-                    }
-                    ui.painter().layout_job(cache.1.clone())
-                };
-                let min_height = (ui.available_height() - 40.0).max(200.0);
-                let edit = TextEdit::multiline(&mut tab.text)
-                    .id(id)
-                    .frame(Frame::NONE)
-                    .margin(Margin::ZERO)
-                    .desired_width(width)
-                    .min_size(vec2(width, min_height))
-                    .lock_focus(true)
-                    .layouter(&mut layouter);
-                let result = edit.show(ui);
-                let rest = ui.allocate_rect(
-                    egui::Rect::from_min_size(ui.cursor().min, vec2(width, 200.0)),
-                    Sense::click(),
+        .auto_shrink([false, false]);
+    if let Some(offset) = tab.sync.source.pending.take() {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let sync = tab.mode == Mode::Split && cx.split_sync;
+    let scrolled = area.show(ui, |ui| {
+        let content_top = ui.min_rect().min.y;
+        let width = content_width(ui, tab, cx);
+        centered_column(ui, width, 8, 0, |ui| {
+            inline_title(ui, tab, cx, width);
+            let cache = &mut tab.job_cache;
+            let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
+                let text = buffer.as_str();
+                let key = job_key(text, wrap, dark, font_size, &query);
+                if cache.0 != key {
+                    let mut job = highlight::highlight(text, &palette, font_size, wrap);
+                    mark_matches(&mut job, &query, &palette);
+                    *cache = (key, job);
+                }
+                ui.painter().layout_job(cache.1.clone())
+            };
+            let min_height = (ui.available_height() - 40.0).max(200.0);
+            let edit = TextEdit::multiline(&mut tab.text)
+                .id(id)
+                .frame(Frame::NONE)
+                .margin(Margin::ZERO)
+                .desired_width(width)
+                .min_size(vec2(width, min_height))
+                .lock_focus(true)
+                .layouter(&mut layouter);
+            let result = edit.show(ui);
+            let rest = ui.allocate_rect(
+                egui::Rect::from_min_size(ui.cursor().min, vec2(width, 200.0)),
+                Sense::click(),
+            );
+            if rest.clicked() {
+                let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                let end = tab.text.chars().count();
+                state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(end))));
+                state.store(ui.ctx(), id);
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            if let Some(line) = scroll_line {
+                let char_index = tab
+                    .text
+                    .split_inclusive('\n')
+                    .take(line)
+                    .map(|l| l.chars().count())
+                    .sum::<usize>();
+                let pos = result.galley.pos_from_cursor(CCursor::new(char_index));
+                let target = pos.translate(result.galley_pos.to_vec2());
+                ui.scroll_to_rect(target.expand2(vec2(0.0, 60.0)), Some(Align::Center));
+                let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                state
+                    .cursor
+                    .set_char_range(Some(CCursorRange::one(CCursor::new(char_index))));
+                state.store(ui.ctx(), id);
+            }
+            if jump.is_some()
+                && let Some(range) = result.cursor_range
+            {
+                let pos = result.galley.pos_from_cursor(range.primary);
+                ui.scroll_to_rect(
+                    pos.translate(result.galley_pos.to_vec2()).expand(40.0),
+                    Some(Align::Center),
                 );
-                if rest.clicked() {
-                    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                    let end = tab.text.chars().count();
-                    state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(end))));
-                    state.store(ui.ctx(), id);
-                    ui.memory_mut(|m| m.request_focus(id));
-                }
-                if let Some(line) = scroll_line {
-                    let char_index = tab
-                        .text
-                        .split_inclusive('\n')
-                        .take(line)
-                        .map(|l| l.chars().count())
-                        .sum::<usize>();
-                    let pos = result.galley.pos_from_cursor(CCursor::new(char_index));
-                    let target = pos.translate(result.galley_pos.to_vec2());
-                    ui.scroll_to_rect(target.expand2(vec2(0.0, 60.0)), Some(Align::Center));
-                    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                    state
-                        .cursor
-                        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index))));
-                    state.store(ui.ctx(), id);
-                }
-                if jump.is_some()
-                    && let Some(range) = result.cursor_range
-                {
-                    let pos = result.galley.pos_from_cursor(range.primary);
-                    ui.scroll_to_rect(
-                        pos.translate(result.galley_pos.to_vec2()).expand(40.0),
-                        Some(Align::Center),
-                    );
-                }
-                output = Some(result);
-            });
+            }
+            if sync {
+                tab.sync.pairs = source_pairs(&tab.text, &tab.sync.reading_lines, &result, content_top);
+            }
+            output = Some(result);
         });
+    });
+    tab.sync.source.record(&scrolled);
     let Some(output) = output else {
         return;
     };
@@ -1251,6 +1394,35 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_maps_between_panes() {
+        let pairs = monotonic_pairs(vec![(100.0, 300.0), (0.0, 0.0), (150.0, 250.0), (200.0, 500.0)]);
+        assert_eq!(pairs, vec![(0.0, 0.0), (100.0, 300.0), (200.0, 500.0)]);
+        assert_eq!(interpolate(&pairs, 50.0, true), 150.0);
+        assert_eq!(interpolate(&pairs, 400.0, false), 150.0);
+        assert_eq!(interpolate(&pairs, 900.0, true), 500.0);
+    }
+
+    #[test]
+    fn panes_follow_the_one_the_user_scrolled() {
+        let mut sync = ScrollSync {
+            pairs: vec![(0.0, 0.0), (100.0, 300.0)],
+            ..Default::default()
+        };
+        sync.source.max = 1000.0;
+        sync.reading.max = 1000.0;
+        sync.source.offset = 50.0;
+        sync.update();
+        assert_eq!(sync.reading.pending, Some(150.0));
+        sync.reading.pending = None;
+        sync.reading.offset = 150.0;
+        sync.update();
+        assert_eq!(sync.source.pending, None);
+        sync.reading.offset = 300.0;
+        sync.update();
+        assert_eq!(sync.source.pending, Some(100.0));
+    }
 
     #[test]
     fn list_continuation_and_checkbox() {

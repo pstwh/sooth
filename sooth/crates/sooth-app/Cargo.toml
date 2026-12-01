@@ -38,6 +38,8 @@ base64.workspace = true
 toml_edit = "0.25"
 mermaid-rs-renderer = { version = "0.3.1", default-features = false, features = ["png"] }
 resvg = "0.47"
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5.2", default-features = false, features = ["syntect-fancy"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", features = ["blocking"] }

@@ -8,7 +8,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{EmbedRequest, icons, widgets};
 use sooth_vault::{FileKind, Vault, parse};
 
-use super::mermaid;
+use super::{code, mermaid};
 use crate::media::Media;
 use crate::memo::{TextCache, cached, key_of};
 use crate::plugins::{self, HostAction, PluginManager};
@@ -22,7 +22,7 @@ pub struct Env<'a> {
     pub depth: usize,
     pub font_size: f32,
     pub dark: bool,
-    pub heading_marks: Option<&'a mut Vec<(usize, f32)>>,
+    pub line_marks: Option<&'a mut Vec<(usize, f32)>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -84,6 +84,7 @@ enum Block {
     Code {
         lang: String,
         text: String,
+        line: usize,
     },
     Quote(Vec<Block>),
     Callout {
@@ -100,6 +101,7 @@ enum Block {
     Table {
         aligns: Vec<Alignment>,
         rows: Vec<Vec<Vec<Inline>>>,
+        line: usize,
     },
     Rule,
     Math(String),
@@ -156,6 +158,7 @@ struct Builder {
     html: Option<String>,
     line_starts: Vec<usize>,
     line_offset: usize,
+    block_line: usize,
 }
 
 impl Builder {
@@ -466,6 +469,7 @@ fn build(text: &str, line_offset: usize) -> Vec<Block> {
         html: None,
         line_starts,
         line_offset,
+        block_line: 0,
     };
     for (event, range) in Parser::new_ext(&masked, options).into_offset_iter() {
         let line = builder.line_of(range.start);
@@ -500,6 +504,7 @@ fn build(text: &str, line_offset: usize) -> Vec<Block> {
                         CodeBlockKind::Indented => String::new(),
                     };
                     builder.code = Some((lang, String::new()));
+                    builder.block_line = line;
                 }
                 Tag::HtmlBlock => {
                     builder.flush();
@@ -530,6 +535,7 @@ fn build(text: &str, line_offset: usize) -> Vec<Block> {
                 Tag::Table(aligns) => {
                     builder.flush();
                     builder.table = Some((aligns, Vec::new()));
+                    builder.block_line = line;
                 }
                 Tag::TableHead | Tag::TableRow => {
                     builder.row = Vec::new();
@@ -620,7 +626,8 @@ fn build(text: &str, line_offset: usize) -> Vec<Block> {
                 }
                 TagEnd::CodeBlock => {
                     if let Some((lang, text)) = builder.code.take() {
-                        builder.current_blocks().push(Block::Code { lang, text });
+                        let line = builder.block_line;
+                        builder.current_blocks().push(Block::Code { lang, text, line });
                     }
                 }
                 TagEnd::HtmlBlock => {
@@ -637,7 +644,8 @@ fn build(text: &str, line_offset: usize) -> Vec<Block> {
                 }
                 TagEnd::Table => {
                     if let Some((aligns, rows)) = builder.table.take() {
-                        builder.current_blocks().push(Block::Table { aligns, rows });
+                        let line = builder.block_line;
+                        builder.current_blocks().push(Block::Table { aligns, rows, line });
                     }
                 }
                 TagEnd::Emphasis => builder.style.italic = false,
@@ -977,7 +985,7 @@ fn hover_preview(response: &egui::Response, target: &str, subpath: &str, env: &m
                 depth: env.depth + 2,
                 font_size: env.font_size * 0.88,
                 dark: env.dark,
-                heading_marks: None,
+                line_marks: None,
             };
             render(ui, &text, &mut nested, offset);
         });
@@ -1130,6 +1138,18 @@ fn callout_style(kind: &str, palette: &Palette) -> (Color32, &'static str) {
     }
 }
 
+fn block_line(block: &Block) -> Option<usize> {
+    match block {
+        Block::Heading { line, .. }
+        | Block::Paragraph { line, .. }
+        | Block::Code { line, .. }
+        | Block::Callout { line, .. }
+        | Block::Table { line, .. } => Some(*line),
+        Block::List { items, .. } => items.first().map(|item| item.line),
+        _ => None,
+    }
+}
+
 pub fn render(ui: &mut Ui, text: &str, env: &mut Env<'_>, line_offset: usize) {
     let (body, offset) = match parse::split_frontmatter(text) {
         Some((yaml, body, lines)) => {
@@ -1146,6 +1166,12 @@ pub fn render(ui: &mut Ui, text: &str, env: &mut Env<'_>, line_offset: usize) {
         if let Block::Footnote { .. } = block {
             footnotes.push(block.clone());
             continue;
+        }
+        if env.depth == 0
+            && let Some(line) = block_line(block)
+            && let Some(marks) = env.line_marks.as_deref_mut()
+        {
+            marks.push((line, ui.cursor().min.y));
         }
         render_block(ui, block, env);
     }
@@ -1280,17 +1306,13 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
     let palette = Palette::of(ui.ctx());
     let base = env.font_size;
     match block {
-        Block::Heading { level, inlines, line } => {
+        Block::Heading { level, inlines, .. } => {
             ui.add_space(if *level <= 2 { base * 0.6 } else { base * 0.4 });
             let font = if *level <= 2 {
                 theme::bold(heading_size(*level, base))
             } else {
                 theme::display(heading_size(*level, base))
             };
-            let top = ui.cursor().min.y;
-            if let Some(marks) = env.heading_marks.as_deref_mut() {
-                marks.push((*line, top));
-            }
             show_inlines(ui, inlines, font, palette.text, env);
             if *level <= 2 {
                 ui.add_space(2.0);
@@ -1304,11 +1326,11 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
             render_paragraph(ui, inlines, env);
             ui.add_space(base * 0.4);
         }
-        Block::Code { lang, text } if lang == "query" => {
+        Block::Code { lang, text, .. } if lang == "query" => {
             query_block(ui, text, env);
             ui.add_space(base * 0.55);
         }
-        Block::Code { lang, text } => {
+        Block::Code { lang, text, .. } => {
             let note = env.source.to_string();
             if !lang.is_empty()
                 && let Some(plugins) = env.plugins.as_deref_mut()
@@ -1485,7 +1507,7 @@ fn render_block(ui: &mut Ui, block: &Block, env: &mut Env<'_>) {
             }
             ui.add_space(base * 0.3);
         }
-        Block::Table { aligns, rows } => {
+        Block::Table { aligns, rows, .. } => {
             table(ui, aligns, rows, env);
             ui.add_space(base * 0.6);
         }
@@ -1713,14 +1735,18 @@ pub fn code_block(ui: &mut Ui, lang: &str, text: &str, base: f32) {
                     }
                 });
             });
-            ui.add(
-                egui::Label::new(
-                    RichText::new(text.trim_end_matches('\n'))
-                        .font(theme::mono(base * 0.86))
-                        .color(palette.text),
-                )
-                .wrap(),
-            );
+            let source = text.trim_end_matches('\n');
+            let size = base * 0.86;
+            match code::highlight(source, lang, &palette, size) {
+                Some(job) => {
+                    let mut job = (*job).clone();
+                    job.wrap.max_width = ui.available_width();
+                    ui.add(egui::Label::new(job));
+                }
+                None => {
+                    ui.add(egui::Label::new(RichText::new(source).font(theme::mono(size)).color(palette.text)).wrap());
+                }
+            }
         });
 }
 
@@ -2122,7 +2148,7 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
                     depth: env.depth + 1,
                     font_size: env.font_size,
                     dark: env.dark,
-                    heading_marks: None,
+                    line_marks: None,
                 };
                 render(ui, &text, &mut nested, offset);
             });

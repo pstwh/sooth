@@ -335,7 +335,7 @@ fn summary_card(
                         depth: 1,
                         font_size: 15.0,
                         dark: app.dark,
-                        heading_marks: None,
+                        line_marks: None,
                     };
                     render::render(ui, &summary, &mut env, 0);
                 }
@@ -457,7 +457,7 @@ fn suggestions_card(ui: &mut Ui, app: &mut App, suggestions: &[String], act: &mu
                                 depth: 1,
                                 font_size: 14.0,
                                 dark: app.dark,
-                                heading_marks: None,
+                                line_marks: None,
                             };
                             render::render(ui, suggestion, &mut env, 0);
                         }

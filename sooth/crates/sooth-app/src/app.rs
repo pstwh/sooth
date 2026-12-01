@@ -133,6 +133,7 @@ pub fn now_local() -> chrono::DateTime<chrono::Local> {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, icon: Option<image::RgbaImage>) -> Self {
         let ctx = cc.egui_ctx.clone();
+        crate::markdown::code::warm_up();
         let settings = AppSettings::load();
         let dark = match settings.theme.as_str() {
             "dark" => true,
@@ -1241,6 +1242,10 @@ impl App {
                 Request::ExportPdf(path) => crate::views::export::open(self, &path),
                 Request::ToggleReadableWidth => {
                     self.settings.readable_width = !self.settings.readable_width;
+                    self.save_settings();
+                }
+                Request::ToggleSplitSync => {
+                    self.settings.split_sync = !self.settings.split_sync;
                     self.save_settings();
                 }
                 Request::SplitRatio(ratio) => {

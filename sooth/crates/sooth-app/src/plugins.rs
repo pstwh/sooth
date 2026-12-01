@@ -265,7 +265,7 @@ impl Host for Bridge<'_, '_> {
             depth: 1,
             font_size: 14.5,
             dark: self.cx.dark,
-            heading_marks: None,
+            line_marks: None,
         };
         render::render(ui, markdown, &mut env, 0);
     }
