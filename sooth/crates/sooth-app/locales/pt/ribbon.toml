@@ -1,0 +1,12 @@
+[ribbon]
+toggle_sidebar = "Mostrar ou ocultar a barra lateral"
+quick_switcher = "Troca rápida (Ctrl+O)"
+today = "Nota de hoje (Ctrl+Shift+D)"
+briefing = "Seu dia: resumo do que está previsto para hoje"
+graph = "Grafo (Ctrl+G)"
+recordings = "Gravações"
+recordings_transcribing = "Gravações · {count} transcrevendo"
+settings = "Ajustes (Ctrl+,)"
+record_stop = "Parar e salvar a gravação (Ctrl+Shift+R)"
+record_auto = "Gravar (Ctrl+Shift+R) · gravação automática ligada"
+record = "Gravar (Ctrl+Shift+R) · entra na nota aberta ou vira uma nota de reunião"

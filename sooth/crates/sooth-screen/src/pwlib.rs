@@ -8,6 +8,7 @@ use libloading::Library;
 use libloading::os::unix::{Library as UnixLibrary, RTLD_LOCAL, RTLD_NOW};
 
 use crate::frame::{Frame, PixelOrder};
+use crate::i18n::{t, tf};
 
 pub const LIBRARY_NAME: &str = "libsoothpw.so";
 const ABI_VERSION: u32 = 1;
@@ -87,9 +88,12 @@ pub fn candidates() -> Vec<PathBuf> {
 
 fn explain(path: &Path, detail: &str) -> String {
     if detail.contains("libpipewire") || detail.contains("libspa") {
-        "Captura de tela no Wayland precisa da libpipewire-0.3 (instale o PipeWire)".into()
+        t("screen.pipewire_missing").into()
     } else {
-        format!("não foi possível carregar {}: {detail}", path.display())
+        tf(
+            "screen.library_load_failed",
+            &[("path", &path.display()), ("detail", &detail)],
+        )
     }
 }
 
@@ -103,20 +107,23 @@ fn open_first() -> Result<Pipewire, String> {
             }
         }
     }
-    Err(first_error.unwrap_or_else(|| {
-        format!("Captura de tela no Wayland precisa da {LIBRARY_NAME}, que não foi encontrada junto do sooth")
-    }))
+    Err(first_error.unwrap_or_else(|| tf("screen.library_not_found", &[("library", &LIBRARY_NAME)])))
 }
 
 fn open(path: &Path) -> Result<Pipewire, String> {
     let library: Library = unsafe { UnixLibrary::open(Some(path), RTLD_NOW | RTLD_LOCAL) }
         .map_err(|err| explain(path, &err.to_string()))?
         .into();
-    let missing = |err: libloading::Error| format!("{} incompatível: {err}", path.display());
+    let missing = |err: libloading::Error| {
+        tf(
+            "screen.library_incompatible_symbol",
+            &[("path", &path.display()), ("error", &err)],
+        )
+    };
     unsafe {
         let version = *library.get::<AbiVersionFn>(b"soothpw_abi_version\0").map_err(missing)?;
         if version() != ABI_VERSION {
-            return Err(format!("{} incompatível com esta versão do sooth", path.display()));
+            return Err(tf("screen.library_incompatible", &[("path", &path.display())]));
         }
         Ok(Pipewire {
             start: *library.get::<StartFn>(b"soothpw_start\0").map_err(missing)?,
@@ -132,7 +139,7 @@ fn open(path: &Path) -> Result<Pipewire, String> {
 impl Pipewire {
     fn message(&self, text: *mut c_char) -> String {
         if text.is_null() {
-            return "erro desconhecido".into();
+            return t("screen.unknown_error").into();
         }
         let message = unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned();
         unsafe { (self.free_string)(text) };
@@ -186,8 +193,8 @@ impl Stream {
                 Ok(frame)
             }
             TAKE_ERROR => Err(format!("PipeWire: {}", self.pipewire.message(error))),
-            TAKE_ENDED => Err("a captura de tela foi encerrada pelo sistema".into()),
-            _ => Err(format!("resposta inválida da {LIBRARY_NAME}")),
+            TAKE_ENDED => Err(t("screen.ended").into()),
+            _ => Err(tf("screen.invalid_response", &[("library", &LIBRARY_NAME)])),
         }
     }
 
@@ -216,10 +223,7 @@ mod tests {
             path,
             "libpipewire-0.3.so.0: cannot open shared object file: No such file or directory",
         );
-        assert_eq!(
-            message,
-            "Captura de tela no Wayland precisa da libpipewire-0.3 (instale o PipeWire)"
-        );
+        assert_eq!(message, t("screen.pipewire_missing"));
         let other = explain(path, "invalid ELF header");
         assert!(other.contains("/opt/sooth/lib/sooth/libsoothpw.so"));
         assert!(other.contains("invalid ELF header"));
@@ -245,7 +249,7 @@ mod tests {
         let pipewire: &'static Pipewire = Box::leak(Box::new(open(&path).unwrap()));
         let null = std::fs::File::open("/dev/null").unwrap();
         let err = pipewire.start(OwnedFd::from(null), &[]).err().unwrap();
-        assert_eq!(err, "nenhuma tela selecionada");
+        assert_eq!(err, "no screen selected");
         let (ours, theirs) = UnixStream::pair().unwrap();
         drop(theirs);
         match pipewire.start(OwnedFd::from(ours), &[42]) {

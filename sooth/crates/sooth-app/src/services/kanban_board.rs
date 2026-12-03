@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Local};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::services::legacy_import::{KbCard, KbData, SOURCE_PREFIX, import_key};
 
 const BOARD_STEM: &str = "Aplicação legada";
@@ -19,6 +20,9 @@ fn is_done_lane(name: &str) -> bool {
         "finalizado",
         "pronto",
         "entregue",
+        "complete",
+        "completed",
+        "finished",
     ]
     .iter()
     .any(|w| lower == *w)
@@ -173,7 +177,7 @@ pub fn periods_for(data: &KbData, board: &str) -> Vec<sooth_time::Period> {
 }
 
 pub fn import_legacy(app: &mut App, data: &KbData) -> Result<Option<String>, String> {
-    let vault = app.vault.as_mut().ok_or("Nenhum cofre aberto")?;
+    let vault = app.vault.as_mut().ok_or(t("kanban_board.no_vault"))?;
     if data.cards.is_empty() {
         return Ok(None);
     }
@@ -198,19 +202,25 @@ pub fn import_legacy(app: &mut App, data: &KbData) -> Result<Option<String>, Str
     let minutes: i64 = periods.iter().map(|p| p.duration().num_minutes()).sum();
     sooth_time::append_many(&vault.root, &periods).map_err(|e| e.to_string())?;
     if added == 0 && periods.is_empty() {
-        return Ok(Some("Os cards da aplicação legada já estavam no quadro".into()));
+        return Ok(Some(t("kanban_board.already_imported").into()));
     }
-    let cards = if added == 1 {
-        "1 card".to_string()
-    } else {
-        format!("{added} cards")
-    };
-    let history = match periods.len() {
-        0 => String::new(),
-        1 => format!(" e 1 período de trabalho ({})", sooth_time::format_minutes(minutes)),
-        n => format!(" e {n} períodos de trabalho ({})", sooth_time::format_minutes(minutes)),
-    };
-    Ok(Some(format!("{cards} em {}{history}", sooth_vault::stem_of(&board))))
+    let cards = tn("kanban_board.cards", added as u64, &[]);
+    let board_name = sooth_vault::stem_of(&board);
+    if periods.is_empty() {
+        return Ok(Some(tf(
+            "kanban_board.imported",
+            &[("cards", &cards), ("board", &board_name)],
+        )));
+    }
+    let history = tn(
+        "kanban_board.work_periods",
+        periods.len() as u64,
+        &[("duration", &sooth_time::format_minutes(minutes))],
+    );
+    Ok(Some(tf(
+        "kanban_board.imported_with_history",
+        &[("cards", &cards), ("board", &board_name), ("periods", &history)],
+    )))
 }
 
 #[cfg(test)]

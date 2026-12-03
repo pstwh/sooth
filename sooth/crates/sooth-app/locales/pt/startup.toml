@@ -1,0 +1,3 @@
+[startup]
+window_failed = "O sooth não conseguiu abrir a janela: {error}"
+desktop_comment = "Notas, gravação e transcrição de reuniões"

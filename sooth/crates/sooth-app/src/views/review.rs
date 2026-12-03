@@ -3,6 +3,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 use sooth_vault::proposals::{DiffLine, diff_lines};
 
+use crate::i18n::{t, tn};
 use crate::plugins::{HostAction, PendingProposal};
 
 const CONTEXT: usize = 2;
@@ -28,7 +29,7 @@ pub fn header(ui: &mut Ui, pending: &PendingProposal, actions: &mut Vec<HostActi
                                     .color(palette.accent),
                             );
                             ui.label(
-                                RichText::new("Sugestão do assistente")
+                                RichText::new(t("review.assistant_suggestion"))
                                     .font(theme::semibold(13.5))
                                     .color(palette.text),
                             );
@@ -46,11 +47,9 @@ pub fn header(ui: &mut Ui, pending: &PendingProposal, actions: &mut Vec<HostActi
                         if pending.stale {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(
-                                        "O arquivo mudou depois da sugestão: aprovar substitui essas mudanças.",
-                                    )
-                                    .font(theme::regular(12.0))
-                                    .color(palette.orange),
+                                    RichText::new(t("review.file_changed_since"))
+                                        .font(theme::regular(12.0))
+                                        .color(palette.orange),
                                 )
                                 .wrap(),
                             );
@@ -58,7 +57,7 @@ pub fn header(ui: &mut Ui, pending: &PendingProposal, actions: &mut Vec<HostActi
                     });
                 },
                 |ui| {
-                    if widgets::Button::primary("Aprovar")
+                    if widgets::Button::primary(t("review.approve"))
                         .icon(icons::CHECK)
                         .small()
                         .show(ui)
@@ -70,7 +69,7 @@ pub fn header(ui: &mut Ui, pending: &PendingProposal, actions: &mut Vec<HostActi
                             applied: false,
                         });
                     }
-                    if widgets::Button::new("Reprovar")
+                    if widgets::Button::new(t("review.reject"))
                         .icon(icons::X)
                         .small()
                         .show(ui)
@@ -84,9 +83,9 @@ pub fn header(ui: &mut Ui, pending: &PendingProposal, actions: &mut Vec<HostActi
                     }
                     if let Some(showing_current) = toggle {
                         let label = if *showing_current {
-                            "Ver mudanças"
+                            t("review.show_changes")
                         } else {
-                            "Ver nota atual"
+                            t("review.show_current_note")
                         };
                         if widgets::Button::plain(label).small().show(ui).clicked() {
                             *showing_current = !*showing_current;
@@ -156,7 +155,7 @@ pub fn diff(ui: &mut Ui, current: &str, proposed: &str) {
                 }
                 if hidden > 0 {
                     ui.label(
-                        RichText::new(format!("··· {hidden} linhas iguais"))
+                        RichText::new(tn("review.unchanged_lines", hidden as u64, &[]))
                             .font(theme::regular(11.5))
                             .color(palette.text_tertiary),
                     );
@@ -174,7 +173,7 @@ pub fn diff(ui: &mut Ui, current: &str, proposed: &str) {
             }
             if hidden > 0 {
                 ui.label(
-                    RichText::new(format!("··· {hidden} linhas iguais"))
+                    RichText::new(tn("review.unchanged_lines", hidden as u64, &[]))
                         .font(theme::regular(11.5))
                         .color(palette.text_tertiary),
                 );

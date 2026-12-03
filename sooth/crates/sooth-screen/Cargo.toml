@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sooth-i18n.workspace = true
 webp = { version = "0.3", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
@@ -19,3 +20,6 @@ async-io = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem"] }
+
+[build-dependencies]
+sooth-i18n.workspace = true

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use sooth_vault::Vault;
 
+use crate::i18n::{t, tf};
 use crate::services::terminal::which;
 use crate::settings;
 
@@ -55,17 +56,17 @@ fn css_files(dir: &Path) -> Vec<PathBuf> {
 pub fn list_styles(vault_root: Option<&Path>) -> Vec<Style> {
     let mut styles = vec![Style {
         id: DEFAULT_STYLE.into(),
-        name: "Padrão".into(),
-        origin: "embutido".into(),
+        name: t("pdf.style_default").into(),
+        origin: t("pdf.origin_builtin").into(),
         path: None,
     }];
-    let mut sources: Vec<(PathBuf, &str, &str)> = vec![(styles_dir(), "sooth", "global")];
+    let mut sources: Vec<(PathBuf, &str, &str)> = vec![(styles_dir(), "sooth", t("pdf.origin_global"))];
     if let Some(root) = vault_root {
-        sources.push((root.join(".sooth").join("styles"), "cofre", "cofre"));
+        sources.push((root.join(".sooth").join("styles"), "cofre", t("pdf.origin_vault")));
         sources.push((
             root.join(".obsidian").join("snippets"),
             "snippet",
-            "snippet do Obsidian",
+            t("pdf.origin_snippet"),
         ));
     }
     for (dir, prefix, origin) in sources {
@@ -570,11 +571,12 @@ pub fn document(vault: &Vault, path: &str, markdown: &str, style_css: &str, setu
         );
     }
     format!(
-        "<!doctype html>\n<html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>{}</title>\
+        "<!doctype html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{}</title>\
 <style>{BASE_CSS}</style><style>{page}</style><style>{style_css}</style>{scripts}</head>\
 <body class=\"theme-light\"><div class=\"markdown-preview-view markdown-rendered\"><div class=\"markdown-preview-sizer\">\
 {inline_title}{body}</div></div></body></html>\n",
-        escape(&title)
+        escape(&title),
+        lang = t("pdf.html_lang")
     )
 }
 
@@ -587,9 +589,7 @@ pub fn style_css(style: &Style) -> String {
 }
 
 pub fn print(html: &str, output: &Path) -> Result<(), String> {
-    let browser = browser().ok_or(
-        "nenhum navegador compatível encontrado (Chrome, Chromium, Brave, Edge ou Vivaldi); defina SOOTH_PDF_BROWSER",
-    )?;
+    let browser = browser().ok_or(t("pdf.no_browser"))?;
     let work = std::env::temp_dir().join(format!(
         "sooth-pdf-{}-{}",
         std::process::id(),
@@ -619,7 +619,7 @@ pub fn print(html: &str, output: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("não foi possível abrir o navegador: {e}"))?;
+        .map_err(|e| tf("pdf.browser_failed", &[("error", &e)]))?;
     let deadline = Instant::now() + Duration::from_secs(90);
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
@@ -628,14 +628,14 @@ pub fn print(html: &str, output: &Path) -> Result<(), String> {
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = std::fs::remove_dir_all(&work);
-            return Err("o navegador demorou demais para gerar o PDF".into());
+            return Err(t("pdf.timeout").into());
         }
         std::thread::sleep(Duration::from_millis(150));
     };
     let _ = std::fs::remove_dir_all(&work);
     let ok = std::fs::metadata(output).is_ok_and(|m| m.len() > 0);
     if !status.success() || !ok {
-        return Err("o navegador não gerou o PDF".into());
+        return Err(t("pdf.not_generated").into());
     }
     Ok(())
 }

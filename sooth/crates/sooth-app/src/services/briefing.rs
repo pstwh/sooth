@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, NaiveDate};
+use sooth_i18n::Language;
 
+use crate::i18n::{t, tf};
 use crate::services::connections::{self, toml_string};
 use crate::services::terminal::which;
 use crate::settings::{self, McpServer};
@@ -97,20 +99,20 @@ pub fn load(vault_root: &Path, date: NaiveDate) -> Option<(String, Option<chrono
 }
 
 pub fn month_name(date: NaiveDate) -> &'static str {
-    [
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ][date.month0() as usize]
+    match date.month() {
+        1 => t("briefing.month.january"),
+        2 => t("briefing.month.february"),
+        3 => t("briefing.month.march"),
+        4 => t("briefing.month.april"),
+        5 => t("briefing.month.may"),
+        6 => t("briefing.month.june"),
+        7 => t("briefing.month.july"),
+        8 => t("briefing.month.august"),
+        9 => t("briefing.month.september"),
+        10 => t("briefing.month.october"),
+        11 => t("briefing.month.november"),
+        _ => t("briefing.month.december"),
+    }
 }
 
 pub fn split_suggestions(text: &str) -> (String, Vec<String>) {
@@ -124,7 +126,7 @@ pub fn split_suggestions(text: &str) -> (String, Vec<String>) {
             .trim()
             .trim_end_matches(':')
             .to_lowercase();
-        if trimmed.starts_with('#') && (heading == "sugestões" || heading == "sugestoes") {
+        if trimmed.starts_with('#') && matches!(heading.as_str(), "sugestões" | "sugestoes" | "suggestions") {
             in_suggestions = true;
             continue;
         }
@@ -155,13 +157,27 @@ pub fn split_suggestions(text: &str) -> (String, Vec<String>) {
 
 pub fn weekday_name(date: NaiveDate) -> &'static str {
     match date.weekday() {
-        chrono::Weekday::Mon => "segunda-feira",
-        chrono::Weekday::Tue => "terça-feira",
-        chrono::Weekday::Wed => "quarta-feira",
-        chrono::Weekday::Thu => "quinta-feira",
-        chrono::Weekday::Fri => "sexta-feira",
-        chrono::Weekday::Sat => "sábado",
-        chrono::Weekday::Sun => "domingo",
+        chrono::Weekday::Mon => t("briefing.weekday.monday"),
+        chrono::Weekday::Tue => t("briefing.weekday.tuesday"),
+        chrono::Weekday::Wed => t("briefing.weekday.wednesday"),
+        chrono::Weekday::Thu => t("briefing.weekday.thursday"),
+        chrono::Weekday::Fri => t("briefing.weekday.friday"),
+        chrono::Weekday::Sat => t("briefing.weekday.saturday"),
+        chrono::Weekday::Sun => t("briefing.weekday.sunday"),
+    }
+}
+
+fn reply_language() -> &'static str {
+    match sooth_i18n::language() {
+        Language::English => "English",
+        Language::Portuguese => "Brazilian Portuguese",
+    }
+}
+
+fn suggestions_heading() -> &'static str {
+    match sooth_i18n::language() {
+        Language::English => "Suggestions",
+        Language::Portuguese => "Sugestões",
     }
 }
 
@@ -178,30 +194,31 @@ pub fn prompt(date: NaiveDate, daily_today: &str, daily_yesterday: &str, servers
         })
         .collect();
     let mut text = format!(
-        "Hoje é {}, {}. Prepare o resumo do dia do usuário, como o Slack faz quando a pessoa abre o app de manhã.\n\
-Use as ferramentas do servidor MCP sooth, que dá acesso ao cofre de notas dele:\n\
-- leia a nota diária de hoje (\"{daily_today}\") e a de ontem (\"{daily_yesterday}\") com read_note, se existirem;\n\
-- use list_tasks para achar tarefas pendentes, destacando as que vencem hoje, as atrasadas e as dos próximos 2 dias;\n\
-- use recent_activity (3 dias), list_recordings e time_report (de ontem até hoje) para lembrar reuniões, cards em que o usuário trabalhou e assuntos em andamento.\n",
-        weekday_name(date),
-        date.format("%d/%m/%Y")
+        "Today is {}. Prepare the user's daily briefing, like Slack does when someone opens the app in the morning.\n\
+Use the tools of the sooth MCP server, which gives access to their notes vault:\n\
+- read today's daily note (\"{daily_today}\") and yesterday's (\"{daily_yesterday}\") with read_note, if they exist;\n\
+- use list_tasks to find pending tasks, highlighting the ones due today, the overdue ones and the ones due in the next 2 days;\n\
+- use recent_activity (3 days), list_recordings and time_report (from yesterday to today) to recall meetings, cards the user worked on and ongoing topics.\n",
+        date.format("%A, %Y-%m-%d")
     );
     if !others.is_empty() {
         text.push_str(&format!(
-            "Consulte também estas outras fontes conectadas quando tiverem agenda, tarefas ou mensagens relevantes para hoje: {}.\n",
+            "Also check these other connected sources when they have calendar events, tasks or messages relevant to today: {}.\n",
             others.join(", ")
         ));
     }
-    text.push_str(
-        "Não crie, não edite e não apague nada: só leia.\n\
-Responda apenas com o texto final, em português, em Markdown, em duas partes:\n\
-1. O resumo: uma frase de abertura curta e amigável e depois no máximo 6 tópicos objetivos \
-(o que está previsto para hoje, prazos, pendências, o que ficou de ontem). Se não houver nada previsto, diga isso em uma frase.\n\
-2. Uma linha exatamente igual a \"## Sugestões\" seguida de 3 a 5 tópicos com sugestões para os próximos dias: próximos passos de projetos em andamento, \
-coisas para preparar antes de prazos e reuniões, ideias ou notas que merecem ser retomadas e conexões entre assuntos que o usuário talvez não tenha percebido. \
-Cada sugestão deve ser uma ação concreta, em uma frase, começando por um verbo.\n\
-Cite notas como [[Nome da nota]]. Sem outros títulos e sem preâmbulo.",
-    );
+    text.push_str(&format!(
+        "Do not create, edit or delete anything: only read.\n\
+Reply only with the final text, in {language}, in Markdown, in two parts:\n\
+1. The summary: a short, friendly opening sentence followed by at most 6 objective bullet points \
+(what is planned for today, deadlines, pending items, what was left over from yesterday). If nothing is planned, say so in one sentence.\n\
+2. A line exactly equal to \"## {heading}\" followed by 3 to 5 bullet points with suggestions for the next few days: next steps for ongoing projects, \
+things to prepare before deadlines and meetings, ideas or notes worth revisiting and connections between topics the user may not have noticed. \
+Each suggestion must be a concrete action, in one sentence, starting with a verb.\n\
+Cite notes as [[Note name]]. No other headings and no preamble.",
+        language = reply_language(),
+        heading = suggestions_heading(),
+    ));
     text
 }
 
@@ -212,8 +229,8 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<String, S
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut stdout = child.stdout.take().ok_or("sem saída")?;
-    let mut stderr = child.stderr.take().ok_or("sem saída")?;
+    let mut stdout = child.stdout.take().ok_or(t("briefing.no_output"))?;
+    let mut stderr = child.stderr.take().ok_or(t("briefing.no_output"))?;
     let out = std::thread::spawn(move || {
         let mut text = String::new();
         let _ = stdout.read_to_string(&mut text);
@@ -232,7 +249,7 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<String, S
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("o assistente demorou demais para responder".into());
+            return Err(t("briefing.timeout").into());
         }
         std::thread::sleep(Duration::from_millis(200));
     };
@@ -240,7 +257,7 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<String, S
     let stderr = err.join().unwrap_or_default();
     if !status.success() {
         let detail = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();
-        return Err(format!("o assistente encerrou com erro {detail}").trim().to_string());
+        return Err(tf("briefing.agent_failed", &[("detail", &detail)]).trim().to_string());
     }
     Ok(stdout)
 }
@@ -250,7 +267,7 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let text = match agent {
         "claude" => {
-            let program = which("claude").ok_or("o Claude Code não está instalado")?;
+            let program = which("claude").ok_or(t("briefing.claude_missing"))?;
             let spec = connections::launch_spec("claude", "", vault_root, servers)?;
             let config = spec
                 .args
@@ -258,7 +275,7 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
                 .skip_while(|a| *a != "--mcp-config")
                 .nth(1)
                 .cloned()
-                .ok_or("configuração MCP ausente")?;
+                .ok_or(t("briefing.mcp_config_missing"))?;
             let mut command = Command::new(program);
             command
                 .current_dir(vault_root)
@@ -276,7 +293,7 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
             run_with_timeout(command, Duration::from_secs(240))?
         }
         "codex" => {
-            let program = which("codex").ok_or("o Codex não está instalado")?;
+            let program = which("codex").ok_or(t("briefing.codex_missing"))?;
             let output = dir.join("briefing-codex.txt");
             let _ = std::fs::remove_file(&output);
             let mut command = Command::new(program);
@@ -292,11 +309,11 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
             run_with_timeout(command, Duration::from_secs(240))?;
             std::fs::read_to_string(&output).map_err(|e| e.to_string())?
         }
-        _ => return Err("o resumo do dia funciona com o Claude Code ou o Codex".into()),
+        _ => return Err(t("briefing.unsupported_agent").into()),
     };
     let text = text.trim().to_string();
     if text.is_empty() {
-        return Err("o assistente não devolveu nenhum texto".into());
+        return Err(t("briefing.empty_reply").into());
     }
     Ok(text)
 }
@@ -377,11 +394,11 @@ mod tests {
             ..Default::default()
         }];
         let text = prompt(date, "Diário/2026-11-26.md", "Diário/2026-11-25.md", &servers);
-        assert!(text.contains("quinta-feira, 26/11/2026"));
+        assert!(text.contains("Thursday, 2026-11-26"));
         assert!(text.contains("\"Diário/2026-11-26.md\""));
         assert!(text.contains("agenda (calendário)"));
-        assert!(text.contains("só leia"));
-        assert!(text.contains("## Sugestões"));
+        assert!(text.contains("only read"));
+        assert!(text.contains(&format!("## {}", suggestions_heading())));
     }
 
     #[test]

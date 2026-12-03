@@ -5,6 +5,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::i18n::{t, tf};
+
+mod i18n;
+
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const LOGIN_REQUIRED: &str = "login";
 
@@ -60,6 +64,14 @@ pub fn tool_prefix(name: &str) -> String {
     if key.is_empty() { "server".into() } else { key }
 }
 
+pub fn is_server_exited(err: &str) -> bool {
+    sooth_i18n::Language::ALL.into_iter().any(|language| {
+        crate::i18n::catalog()
+            .lookup(language, "mcp.server_exited")
+            .is_some_and(|text| err.starts_with(text))
+    })
+}
+
 fn error_message(response: &Value) -> Option<String> {
     let error = response.get("error")?;
     Some(
@@ -91,9 +103,9 @@ impl Pipe {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("não foi possível iniciar \"{}\": {e}", spec.command))?;
-        let stdout = child.stdout.take().ok_or("sem saída")?;
-        let stdin = child.stdin.take().ok_or("sem entrada")?;
+            .map_err(|e| tf("mcp.start_failed", &[("command", &spec.command), ("error", &e)]))?;
+        let stdout = child.stdout.take().ok_or("child process has no stdout")?;
+        let stdin = child.stdin.take().ok_or("child process has no stdin")?;
         let (tx, messages) = channel::<Value>();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -111,8 +123,10 @@ impl Pipe {
     }
 
     fn send(&mut self, message: &Value) -> Result<(), String> {
-        writeln!(self.stdin, "{message}").map_err(|e| format!("o servidor encerrou: {e}"))?;
-        self.stdin.flush().map_err(|e| format!("o servidor encerrou: {e}"))
+        writeln!(self.stdin, "{message}").map_err(|e| tf("mcp.server_exited_error", &[("error", &e)]))?;
+        self.stdin
+            .flush()
+            .map_err(|e| tf("mcp.server_exited_error", &[("error", &e)]))
     }
 
     fn answer_server_request(&mut self, message: &Value) {
@@ -134,9 +148,9 @@ impl Pipe {
             let left = deadline.saturating_duration_since(Instant::now());
             let value = self.messages.recv_timeout(left).map_err(|_| {
                 if left.is_zero() {
-                    "o servidor não respondeu a tempo".to_string()
+                    t("mcp.server_timeout").to_string()
                 } else {
-                    "o servidor encerrou".to_string()
+                    t("mcp.server_exited").to_string()
                 }
             })?;
             if value.get("method").is_some() {
@@ -185,7 +199,7 @@ impl Http {
         let text = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
         parse_http_body(&text, id)
             .map(Some)
-            .ok_or_else(|| "resposta inválida do servidor".to_string())
+            .ok_or_else(|| t("mcp.invalid_response").to_string())
     }
 }
 
@@ -194,7 +208,7 @@ impl Client {
         let transport = match spec.transport.as_str() {
             "http" => {
                 if spec.url.trim().is_empty() {
-                    return Err("endereço vazio".into());
+                    return Err(t("mcp.empty_url").into());
                 }
                 Transport::Http(Http {
                     agent: ureq::Agent::config_builder().http_status_as_error(false).build().into(),
@@ -203,10 +217,10 @@ impl Client {
                     session: None,
                 })
             }
-            "sse" => return Err("conexões SSE não são suportadas".into()),
+            "sse" => return Err(t("mcp.sse_unsupported").into()),
             _ => {
                 if spec.command.trim().is_empty() {
-                    return Err("comando vazio".into());
+                    return Err(t("mcp.empty_command").into());
                 }
                 Transport::Stdio(Pipe::start(spec)?)
             }
@@ -254,7 +268,7 @@ impl Client {
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let response = match &mut self.transport {
             Transport::Stdio(stdio) => stdio.request(&message, id, timeout)?,
-            Transport::Http(http) => http.post(&message, Some(id), timeout)?.ok_or("resposta vazia")?,
+            Transport::Http(http) => http.post(&message, Some(id), timeout)?.ok_or(t("mcp.empty_response"))?,
         };
         if let Some(message) = error_message(&response) {
             return Err(message);

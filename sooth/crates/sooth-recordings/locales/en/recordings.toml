@@ -1,0 +1,5 @@
+[recordings]
+invalid_id = "invalid recording id"
+datetime_format = "%b %-d, %Y %H:%M"
+untitled = "Recording"
+transcript = "Transcript"

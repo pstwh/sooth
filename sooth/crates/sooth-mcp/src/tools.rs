@@ -12,9 +12,20 @@ use sooth_vault::parse::{self, LineKind, LineScanner};
 use sooth_vault::{FileKind, Vault};
 
 use crate::extensions::Extensions;
+use crate::i18n::t;
 
 const RESCAN_AFTER: Duration = Duration::from_secs(2);
-const CAPTURE_HEADING: &str = "Capturas";
+const CAPTURE_HEADINGS: [&str; 2] = ["Captures", "Capturas"];
+
+fn capture_heading(content: &str) -> &'static str {
+    CAPTURE_HEADINGS
+        .into_iter()
+        .find(|heading| content.lines().any(|line| line.trim_end() == format!("## {heading}")))
+        .unwrap_or(match sooth_i18n::language() {
+            sooth_i18n::Language::Portuguese => "Capturas",
+            sooth_i18n::Language::English => "Captures",
+        })
+}
 
 static TASK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*)(?:[-*+]|\d+[.)])\s+\[(.)\]\s?(.*)$").expect("task regex"));
@@ -34,12 +45,12 @@ const DIRECT_TOOLS: [&str; 3] = ["remember", "toggle_task", "daily_note"];
 
 fn summary_for(tool: &str) -> &'static str {
     match tool {
-        "create_note" => "criar nota",
-        "append_to_note" => "acrescentar texto",
-        "edit_note" => "editar trecho",
-        "set_properties" => "alterar propriedades",
-        "edit_drawing" => "editar desenho",
-        _ => "editar",
+        "create_note" => t("proposal.create_note"),
+        "append_to_note" => t("proposal.append_to_note"),
+        "edit_note" => t("proposal.edit_note"),
+        "set_properties" => t("proposal.set_properties"),
+        "edit_drawing" => t("proposal.edit_drawing"),
+        _ => t("proposal.edit"),
     }
 }
 
@@ -71,7 +82,7 @@ impl Handler for SharedBrain {
         let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_mut() {
             Some(brain) => brain.call_tool(name, arguments),
-            None => Err(ToolError::Failed("cofre indisponível".into())),
+            None => Err(ToolError::Failed("vault unavailable".into())),
         }
     }
 }
@@ -107,15 +118,15 @@ fn title_of(path: &str) -> String {
 pub fn safe_rel(input: &str) -> Result<String, ToolError> {
     let raw = input.trim().replace('\\', "/");
     if raw.is_empty() {
-        return Err(fail("caminho vazio"));
+        return Err(fail("empty path"));
     }
     let absolute = raw.starts_with('/') || raw.as_bytes().get(1) == Some(&b':');
     if absolute || raw.split('/').any(|part| part == "..") {
-        return Err(fail(format!("caminho fora do cofre: {input}")));
+        return Err(fail(format!("path outside the vault: {input}")));
     }
     let rel = sooth_vault::normalize(&raw);
     if rel.is_empty() || sooth_vault::is_hidden(&rel) {
-        return Err(fail(format!("caminho não permitido: {input}")));
+        return Err(fail(format!("path not allowed: {input}")));
     }
     Ok(rel)
 }
@@ -159,7 +170,7 @@ pub fn set_frontmatter(
         match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&yaml) {
             Ok(serde_yaml_ng::Value::Mapping(map)) => map,
             Ok(serde_yaml_ng::Value::Null) => serde_yaml_ng::Mapping::new(),
-            _ => return Err(fail("o frontmatter desta nota não é YAML válido")),
+            _ => return Err(fail("this note's frontmatter is not valid YAML")),
         }
     };
     for key in remove {
@@ -378,7 +389,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "remember",
-            "Quick capture into the user's second brain: appends \"- HH:mm text #tags\" under \"## Capturas\" in the daily note. Use it whenever the user asks you to remember, note down or save something (an idea, a decision, a fact, a to-do) and there is no better existing note for it.",
+            "Quick capture into the user's second brain: appends \"- HH:mm text #tags\" under a \"## Captures\" heading (\"## Capturas\" in Portuguese) in the daily note. Use it whenever the user asks you to remember, note down or save something (an idea, a decision, a fact, a to-do) and there is no better existing note for it.",
             json!({
                 "text": {"type": "string"},
                 "tags": {"type": "array", "items": {"type": "string"}},
@@ -504,7 +515,7 @@ impl Brain {
     fn resolve_note(&self, note: &str) -> Result<(String, String), ToolError> {
         let (target, subpath) = split_subpath(note);
         if target.is_empty() {
-            return Err(fail("nota não informada"));
+            return Err(fail("no note given"));
         }
         let vault = &self.vault;
         let normalized = sooth_vault::normalize(&target);
@@ -527,7 +538,7 @@ impl Brain {
         if let Some(path) = by_alias.first() {
             return Ok(((*path).clone(), subpath));
         }
-        Err(fail(format!("nota não encontrada: {target} (use search_notes)")))
+        Err(fail(format!("note not found: {target} (use search_notes)")))
     }
 
     fn read_current(&self, path: &str) -> Result<String, ToolError> {
@@ -613,7 +624,7 @@ impl Brain {
             };
             return safe_rel(&path);
         }
-        Err(fail(format!("desenho não encontrado: {input}")))
+        Err(fail(format!("drawing not found: {input}")))
     }
 
     fn load_drawing(&self, path: &str) -> Result<(excalidraw_format::document::Document, bool), ToolError> {
@@ -645,7 +656,7 @@ impl Brain {
         let operations = args
             .get("operations")
             .and_then(Value::as_array)
-            .ok_or_else(|| fail("informe operations"))?;
+            .ok_or_else(|| fail("operations is required"))?;
         let (mut document, compressed) = self.load_drawing(&path)?;
         let result = crate::drawing::apply(&mut document, operations).map_err(fail)?;
         let content = document.serialize(compressed);
@@ -669,7 +680,7 @@ impl Brain {
             if let Some(object) = value.as_object_mut() {
                 object.insert(
                     "pending_approval".into(),
-                    json!("A mudança virou uma sugestão: o usuário vê a prévia no sooth e aprova ou reprova. Ainda não foi aplicada ao arquivo; novas edições no mesmo arquivo continuam a partir dela."),
+                    json!("The change became a proposal: the user sees the preview in sooth and approves or rejects it. It has not been applied to the file yet; further edits to the same file build on top of it."),
                 );
             }
             value
@@ -770,12 +781,12 @@ impl Brain {
             };
         }
         let vault = &self.vault;
-        let note = vault.notes.get(&path).ok_or_else(|| fail("nota não encontrada"))?;
+        let note = vault.notes.get(&path).ok_or_else(|| fail("note not found"))?;
         let content = if subpath.is_empty() {
             note.content.clone()
         } else {
             let (start, end) = parse::section_range(&note.content, &note.meta, &subpath)
-                .ok_or_else(|| fail(format!("seção {subpath} não encontrada em {path}")))?;
+                .ok_or_else(|| fail(format!("section {subpath} not found in {path}")))?;
             note.content
                 .lines()
                 .skip(start)
@@ -983,7 +994,7 @@ impl Brain {
     fn create_note(&mut self, args: &Value) -> ToolResult {
         let title = clean_title(text(args, "title")?);
         if title.is_empty() {
-            return Err(fail("título vazio"));
+            return Err(fail("empty title"));
         }
         let folder = match opt_text(args, "folder") {
             Some(folder) => safe_rel(folder)?,
@@ -993,7 +1004,7 @@ impl Brain {
         safe_rel(&path)?;
         if self.vault.exists(&path) || self.vault.abs(&path).exists() {
             return Err(fail(format!(
-                "já existe uma nota em {path}; use append_to_note ou edit_note"
+                "a note already exists at {path}; use append_to_note or edit_note"
             )));
         }
         let mut body = String::new();
@@ -1005,7 +1016,7 @@ impl Brain {
             } else {
                 self.vault
                     .resolve(template, "")
-                    .ok_or_else(|| fail(format!("modelo não encontrado: {template}")))?
+                    .ok_or_else(|| fail(format!("template not found: {template}")))?
             };
             let raw = self.vault.read_text(&template_path).map_err(|e| fail(e.to_string()))?;
             body.push_str(&self.vault.apply_template(&raw, &title));
@@ -1045,19 +1056,19 @@ impl Brain {
         let old_text = text(args, "old_text")?;
         let new_text = text(args, "new_text")?;
         if old_text.is_empty() {
-            return Err(fail("old_text vazio"));
+            return Err(fail("old_text is empty"));
         }
         let content = self.read_current(&path)?;
         let count = content.matches(old_text).count();
         if count == 0 {
             return Err(fail(
-                "old_text não encontrado na nota; leia a nota com read_note e copie o trecho exato",
+                "old_text not found in the note; read the note with read_note and copy the exact text",
             ));
         }
         let replace_all = flag(args, "replace_all", false);
         if count > 1 && !replace_all {
             return Err(fail(format!(
-                "old_text aparece {count} vezes; inclua mais contexto ou use replace_all"
+                "old_text appears {count} times; include more context or use replace_all"
             )));
         }
         let updated = if replace_all {
@@ -1079,7 +1090,7 @@ impl Brain {
             .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
         if properties.is_empty() && remove.is_empty() {
-            return Err(fail("informe properties ou remove"));
+            return Err(fail("properties or remove is required"));
         }
         let content = self.read_current(&path)?;
         let updated = set_frontmatter(&content, properties, &remove)?;
@@ -1101,7 +1112,7 @@ impl Brain {
     fn parse_day(args: &Value) -> Result<NaiveDate, ToolError> {
         match opt_text(args, "date") {
             Some(date) => NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-                .map_err(|_| fail(format!("data inválida: {date} (use YYYY-MM-DD)"))),
+                .map_err(|_| fail(format!("invalid date: {date} (use YYYY-MM-DD)"))),
             None => Ok(Local::now().date_naive()),
         }
     }
@@ -1142,7 +1153,7 @@ impl Brain {
     fn remember(&mut self, args: &Value) -> ToolResult {
         let note = text(args, "text")?.trim().replace('\n', " ");
         if note.is_empty() {
-            return Err(fail("texto vazio"));
+            return Err(fail("empty text"));
         }
         let date = Self::parse_day(args)?;
         let tags: Vec<String> = args
@@ -1164,9 +1175,10 @@ impl Brain {
             line.push_str(&tags.join(" "));
         }
         let content = self.read_current(&path)?;
-        let updated = append_under_heading(&content, &format!("## {CAPTURE_HEADING}"), &line);
+        let heading = capture_heading(&content);
+        let updated = append_under_heading(&content, &format!("## {heading}"), &line);
         self.write_note(&path, &updated)?;
-        Ok(json!({"saved_in": path, "heading": CAPTURE_HEADING, "line": line, "daily_note_created": created}))
+        Ok(json!({"saved_in": path, "heading": heading, "line": line, "daily_note_created": created}))
     }
 
     fn list_tasks(&self, args: &Value) -> ToolResult {
@@ -1231,14 +1243,14 @@ impl Brain {
         let (path, _) = self.resolve_note(text(args, "note")?)?;
         let line_no = int(args, "line")?;
         if line_no < 1 {
-            return Err(fail("line começa em 1"));
+            return Err(fail("line starts at 1"));
         }
         let content = self.read_current(&path)?;
         let mut lines: Vec<String> = content.split('\n').map(str::to_string).collect();
         let index = (line_no - 1) as usize;
-        let line = lines.get_mut(index).ok_or_else(|| fail("linha fora da nota"))?;
-        let captures = TASK.captures(line).ok_or_else(|| fail("essa linha não é uma tarefa"))?;
-        let mark = captures.get(2).ok_or_else(|| fail("tarefa inválida"))?;
+        let line = lines.get_mut(index).ok_or_else(|| fail("line is outside the note"))?;
+        let captures = TASK.captures(line).ok_or_else(|| fail("that line is not a task"))?;
+        let mark = captures.get(2).ok_or_else(|| fail("invalid task"))?;
         let currently = mark.as_str() != " ";
         let done = args.get("done").and_then(Value::as_bool).unwrap_or(!currently);
         let range = mark.range();
@@ -1345,7 +1357,7 @@ impl Brain {
                     "transcript": transcript,
                 })),
                 None => Err(fail(format!(
-                    "a gravação {} ainda não foi transcrita (transcreva pelo app sooth em Gravações)",
+                    "recording {} has not been transcribed yet (transcribe it in the sooth app under Recordings)",
                     session.id
                 ))),
             };
@@ -1356,7 +1368,7 @@ impl Brain {
         } else {
             self.vault
                 .resolve(target, "")
-                .ok_or_else(|| fail(format!("gravação não encontrada: {target}")))?
+                .ok_or_else(|| fail(format!("recording not found: {target}")))?
         };
         let name = sooth_vault::name_of(&path).to_string();
         for note in self.embedding_notes(&path) {
@@ -1367,7 +1379,7 @@ impl Brain {
             }
         }
         Err(fail(format!(
-            "{name} ainda não foi transcrita (transcreva pelo app sooth em Gravações)"
+            "{name} has not been transcribed yet (transcribe it in the sooth app under Recordings)"
         )))
     }
 
@@ -1421,7 +1433,7 @@ impl Brain {
     fn work_context(&self, args: &Value) -> ToolResult {
         let (first, last) = Self::date_range(args)?;
         if (last - first).num_days() > 61 {
-            return Err(fail("intervalo inválido (máximo de 62 dias)"));
+            return Err(fail("invalid range (maximum 62 days)"));
         }
         let excerpt = opt_int(args, "excerpt_chars", 600).max(0) as usize;
         let mut periods = sooth_time::read_range(&self.vault.root, first, last);
@@ -1520,14 +1532,14 @@ impl Brain {
             match opt_text(args, key) {
                 Some(value) => NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
                     .map(Some)
-                    .map_err(|_| fail(format!("data inválida em {key}: use AAAA-MM-DD"))),
+                    .map_err(|_| fail(format!("invalid date in {key}: use YYYY-MM-DD"))),
                 None => Ok(None),
             }
         };
         let first = parse("from")?.unwrap_or_else(|| Local::now().date_naive());
         let last = parse("to")?.unwrap_or(first);
         if last < first || (last - first).num_days() > 92 {
-            return Err(fail("intervalo inválido (máximo de 93 dias)"));
+            return Err(fail("invalid range (maximum 93 days)"));
         }
         Ok((first, last))
     }
@@ -1537,7 +1549,7 @@ impl Brain {
         let id = sooth_recordings::id_from_url(raw.trim()).unwrap_or_else(|| raw.trim().to_string());
         let session = sooth_recordings::load(&id)
             .filter(|s| s.belongs_to(&self.vault.root))
-            .ok_or_else(|| fail(format!("gravação não encontrada: {id}")))?;
+            .ok_or_else(|| fail(format!("recording not found: {id}")))?;
         let limit = opt_int(args, "limit", 40).clamp(1, 500) as usize;
         let available: Vec<&sooth_recordings::Frame> = session
             .frames
@@ -1677,7 +1689,7 @@ mod tests {
             "edit_note",
             json!({"note": "Nota", "old_text": "abc", "new_text": "x"}),
         );
-        assert!(message.contains("2 vezes"));
+        assert!(message.contains("2 times"));
         ok(
             &mut brain,
             "edit_note",
@@ -1717,9 +1729,9 @@ mod tests {
             json!({"text": "ligar pro João", "date": "2026-11-26"}),
         );
         let content = std::fs::read_to_string(root.join("Diário/2026-11-26.md")).unwrap();
-        assert!(content.contains("## Capturas\n- "));
+        assert!(content.contains("## Captures\n- "));
         assert!(content.contains("comprar café #casa"));
-        assert_eq!(content.matches("## Capturas").count(), 1);
+        assert_eq!(content.matches("## Captures").count(), 1);
         let second = content.find("ligar pro João").unwrap();
         assert!(second > content.find("comprar café").unwrap());
         std::fs::remove_dir_all(root).unwrap();
@@ -1736,17 +1748,19 @@ mod tests {
         assert_eq!(created["created"], "Ideias/Nova ideia.md");
         let text = std::fs::read_to_string(root.join("Ideias/Nova ideia.md")).unwrap();
         assert!(text.starts_with("---\ntags:\n- ideia\n---\nver [[Existe]]"));
-        assert!(err(&mut brain, "create_note", json!({"title": "Existe"})).contains("já existe"));
-        assert!(err(&mut brain, "create_note", json!({"title": "x", "folder": "../fora"})).contains("fora do cofre"));
-        assert!(err(&mut brain, "create_note", json!({"title": "x", "folder": "/etc"})).contains("fora do cofre"));
-        assert!(err(&mut brain, "create_note", json!({"title": "x", "folder": ".obsidian"})).contains("não permitido"));
+        assert!(err(&mut brain, "create_note", json!({"title": "Existe"})).contains("already exists"));
+        assert!(
+            err(&mut brain, "create_note", json!({"title": "x", "folder": "../fora"})).contains("outside the vault")
+        );
+        assert!(err(&mut brain, "create_note", json!({"title": "x", "folder": "/etc"})).contains("outside the vault"));
+        assert!(err(&mut brain, "create_note", json!({"title": "x", "folder": ".obsidian"})).contains("not allowed"));
         assert!(
             err(
                 &mut brain,
                 "rename_note",
                 json!({"note": "Existe", "new_path": "../x.md"})
             )
-            .contains("fora do cofre")
+            .contains("outside the vault")
         );
         assert!(!root.parent().unwrap().join("fora").exists());
         std::fs::remove_dir_all(root).unwrap();
@@ -1766,7 +1780,9 @@ mod tests {
         assert_eq!(list["total"], 2);
         let transcript = ok(&mut brain, "get_transcript", json!({"audio": "Recording 1.ogg"}));
         assert_eq!(transcript["transcript"], "[00:00] olá\n[00:03] tchau");
-        assert!(err(&mut brain, "get_transcript", json!({"audio": "Recording 2.ogg"})).contains("ainda não"));
+        assert!(
+            err(&mut brain, "get_transcript", json!({"audio": "Recording 2.ogg"})).contains("not been transcribed")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

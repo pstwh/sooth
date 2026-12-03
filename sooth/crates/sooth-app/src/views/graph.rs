@@ -5,6 +5,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 use sooth_vault::{FileKind, Vault};
 
+use crate::i18n::{t, tf};
 use crate::plugins::HostAction;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -460,7 +461,10 @@ impl GraphState {
         painter.text(
             rect.left_bottom() + vec2(12.0, -10.0),
             Align2::LEFT_BOTTOM,
-            format!("{} notas · {} ligações", self.nodes.len(), self.edges.len()),
+            tf(
+                "graph.stats",
+                &[("notes", &self.nodes.len()), ("links", &self.edges.len())],
+            ),
             theme::mono(11.0),
             palette.text_tertiary,
         );
@@ -476,15 +480,15 @@ impl GraphState {
             ui,
             "graph-filter",
             &mut self.options.filter,
-            "Filtrar por caminho",
+            t("graph.filter_by_path"),
             field_width,
         );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (value, label) in [
-                (&mut self.options.tags, "Tags"),
-                (&mut self.options.attachments, "Anexos"),
-                (&mut self.options.unresolved, "Não criadas"),
+                (&mut self.options.tags, t("graph.tags")),
+                (&mut self.options.attachments, t("graph.attachments")),
+                (&mut self.options.unresolved, t("graph.unresolved")),
             ] {
                 ui.label(
                     RichText::new(label)
@@ -495,14 +499,14 @@ impl GraphState {
             }
             if !self.local {
                 ui.label(
-                    RichText::new("Órfãs")
+                    RichText::new(t("graph.orphans"))
                         .font(theme::regular(12.0))
                         .color(palette.text_secondary),
                 );
                 widgets::toggle(ui, &mut self.options.orphans);
             } else {
                 ui.label(
-                    RichText::new("Profundidade")
+                    RichText::new(t("graph.depth"))
                         .font(theme::regular(12.0))
                         .color(palette.text_secondary),
                 );
@@ -519,7 +523,7 @@ impl GraphState {
                     self.options.depth = depth as usize;
                 }
             }
-            if widgets::icon_button(ui, icons::CORNERS_OUT, "Enquadrar (duplo clique)").clicked() {
+            if widgets::icon_button(ui, icons::CORNERS_OUT, t("graph.fit")).clicked() {
                 self.fitted = false;
                 self.heat = self.heat.max(0.2);
             }

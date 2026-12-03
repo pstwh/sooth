@@ -5,6 +5,7 @@ use sooth_api::{
 };
 use sooth_vault::Vault;
 
+use crate::i18n::{t, tf};
 use crate::markdown::render::{self, Env};
 use crate::media::Media;
 
@@ -37,6 +38,20 @@ pub struct LoadedPlugin {
     pub has_settings: bool,
     pub enabled: bool,
     pub loaded_for: Option<PathBuf>,
+}
+
+impl LoadedPlugin {
+    fn refresh(&mut self) {
+        if let Some(plugin) = &self.plugin {
+            self.manifest = plugin.manifest();
+            self.handlers = plugin.file_handlers();
+            self.commands = plugin.commands();
+            self.panels = plugin.panels();
+            self.pages = plugin.pages();
+            self.languages = plugin.code_block_languages();
+            self.has_settings = plugin.has_settings();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -116,7 +131,7 @@ impl Host for Bridge<'_, '_> {
     fn write(&mut self, path: &Path, data: &[u8]) -> std::io::Result<()> {
         let rel = self.rel(path);
         if rel.is_empty() {
-            return Err(std::io::Error::other("caminho inválido"));
+            return Err(std::io::Error::other(t("plugins.invalid_path")));
         }
         let abs = self.cx.vault.abs(&rel);
         if let Some(parent) = abs.parent() {
@@ -296,13 +311,12 @@ impl PluginManager {
                     continue;
                 }
                 match load_library(&canonical) {
-                    Ok(plugin) => {
+                    Ok(mut plugin) => {
+                        plugin.set_language(sooth_i18n::language().code());
                         let manifest = plugin.manifest();
                         if self.plugins.iter().any(|p| p.manifest.id == manifest.id) {
-                            self.errors.push((
-                                canonical,
-                                format!("plugin \"{}\" já carregado de outra pasta", manifest.id),
-                            ));
+                            self.errors
+                                .push((canonical, tf("plugins.already_loaded", &[("id", &manifest.id)])));
                             continue;
                         }
                         let enabled = !disabled.contains(&manifest.id);
@@ -355,17 +369,25 @@ impl PluginManager {
             if !entry.enabled || entry.loaded_for.as_ref() == Some(&root) {
                 continue;
             }
-            self.with(index, cx, |plugin, host| plugin.load(host));
+            let language = sooth_i18n::language().code();
+            self.with(index, cx, |plugin, host| {
+                plugin.set_language(language);
+                plugin.load(host)
+            });
             if let Some(entry) = self.plugins.get_mut(index) {
                 entry.loaded_for = Some(root.clone());
-                if let Some(plugin) = &entry.plugin {
-                    entry.handlers = plugin.file_handlers();
-                    entry.commands = plugin.commands();
-                    entry.panels = plugin.panels();
-                    entry.pages = plugin.pages();
-                    entry.languages = plugin.code_block_languages();
-                    entry.has_settings = plugin.has_settings();
-                }
+                entry.refresh();
+            }
+        }
+    }
+
+    pub fn set_language(&mut self, code: &str) {
+        for entry in &mut self.plugins {
+            if let Some(plugin) = entry.plugin.as_mut() {
+                plugin.set_language(code);
+            }
+            if entry.loaded_for.is_some() {
+                entry.refresh();
             }
         }
     }
@@ -568,15 +590,12 @@ impl PluginManager {
 
 fn load_library(path: &Path) -> Result<Box<dyn Plugin>, String> {
     let library = unsafe { libloading::Library::new(path) }.map_err(|e| e.to_string())?;
-    let abi: libloading::Symbol<sooth_api::AbiFn> = unsafe { library.get(sooth_api::ABI_SYMBOL) }
-        .map_err(|_| "não exporta sooth_plugin_abi (não é um plugin do sooth)".to_string())?;
+    let abi: libloading::Symbol<sooth_api::AbiFn> =
+        unsafe { library.get(sooth_api::ABI_SYMBOL) }.map_err(|_| t("plugins.not_a_plugin").to_string())?;
     let expected = sooth_api::abi_fingerprint();
     let found = abi();
     if found != expected {
-        return Err(format!(
-            "compilado para outra versão do sooth: compile o app e os plugins juntos (make build) ou reinstale o plugin em Ajustes > Plugins ({})",
-            sooth_api::abi_description()
-        ));
+        return Err(tf("plugins.abi_mismatch", &[("abi", &sooth_api::abi_description())]));
     }
     let create: libloading::Symbol<sooth_api::CreateFn> =
         unsafe { library.get(sooth_api::CREATE_SYMBOL) }.map_err(|e| e.to_string())?;

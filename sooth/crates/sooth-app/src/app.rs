@@ -10,6 +10,7 @@ use sooth_api::{CommandContext, FileEvent, glass, icons};
 use sooth_vault::{FileKind, Vault};
 
 use crate::editor::{Mode, NoteTab, Request};
+use crate::i18n::{t, tf, tn};
 use crate::media::{self, Media};
 use crate::plugins::{self, HostAction, PluginManager};
 use crate::services::recording::{Destination, Origin, RecordingService, SavedRecording};
@@ -135,6 +136,7 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         crate::markdown::code::warm_up();
         let settings = AppSettings::load();
+        sooth_i18n::apply(&settings.language);
         let dark = match settings.theme.as_str() {
             "dark" => true,
             "light" => false,
@@ -265,6 +267,13 @@ impl App {
         self.save_settings();
     }
 
+    pub fn set_language(&mut self, choice: &str) {
+        self.settings.language = choice.to_string();
+        let language = sooth_i18n::apply(choice);
+        self.plugins.set_language(language.code());
+        self.save_settings();
+    }
+
     pub fn open_vault(&mut self, root: PathBuf) {
         self.close_vault();
         let root = root.canonicalize().unwrap_or(root);
@@ -313,7 +322,7 @@ impl App {
         self.bookmarks = sooth_vault::config::load_bookmarks(&root);
         self.watcher = VaultWatcher::start(&root, self.events.clone());
         self.refresh_git_status();
-        self.notify(format!("Arquivos atualizados · {count} notas"));
+        self.notify(tn("app.files_refreshed", count as u64, &[]));
     }
 
     fn vault_ready(&mut self, root: PathBuf, result: sooth_vault::ScanResult) {
@@ -363,7 +372,7 @@ impl App {
         self.sync_ui.last_pull = Some(Instant::now());
         let name = self.vault.as_ref().map(Vault::name).unwrap_or_default();
         let count = self.vault.as_ref().map(|v| v.notes.len()).unwrap_or(0);
-        self.notify(format!("Cofre \"{name}\" aberto · {count} notas"));
+        self.notify(tn("app.vault_opened", count as u64, &[("name", &name)]));
     }
 
     pub fn close_vault(&mut self) {
@@ -510,7 +519,7 @@ impl App {
     pub fn open_path(&mut self, path: &str, new_tab: bool) {
         self.home = None;
         if let Some(repo) = self.conflict_for(path) {
-            self.notify("Este arquivo está em conflito: compare as versões antes de editar.");
+            self.notify(t("app.file_in_conflict"));
             self.open_conflicts(Some(repo));
             return;
         }
@@ -519,7 +528,7 @@ impl App {
                 vault.refresh(path);
             }
             if self.vault.as_ref().is_none_or(|v| !v.files.contains_key(path)) {
-                self.error(format!("Arquivo não encontrado: {path}"));
+                self.error(tf("app.file_not_found", &[("path", &path)]));
                 return;
             }
         }
@@ -710,7 +719,7 @@ impl App {
                             .and_then(|m| m.modified().ok());
                     }
                     Err(err) => {
-                        let message = format!("Falha ao salvar {}: {err}", note.path);
+                        let message = tf("app.save_failed", &[("path", &note.path), ("error", &err)]);
                         self.error(message);
                     }
                 }
@@ -801,7 +810,7 @@ impl App {
         let from = self.active_path();
         let vault = self.vault.as_mut()?;
         let folder = folder.unwrap_or_else(|| vault.new_note_folder(from.as_deref()));
-        let name = name.unwrap_or_else(|| "Sem título".to_string());
+        let name = name.unwrap_or_else(|| t("content.untitled").to_string());
         let (folder, stem) = match name.rsplit_once('/') {
             Some((sub, stem)) => (sooth_vault::join(&folder, sub), stem.to_string()),
             None => (folder, name),
@@ -812,7 +821,7 @@ impl App {
                     self.open_path(&path, false);
                     if let Some(TabKind::Note(note)) = self.tabs.get_mut(self.active).map(|t| &mut t.kind) {
                         note.mode = Mode::Source;
-                        if stem == "Sem título" {
+                        if stem == t("content.untitled") {
                             note.title_edit = Some(stem.clone());
                         }
                         note.focus_editor = true;
@@ -830,7 +839,10 @@ impl App {
 
     pub fn meetings_folder(&self) -> String {
         match &self.vault {
-            Some(vault) if self.settings.audio.meetings_folder == crate::settings::DEFAULT_MEETINGS_FOLDER => {
+            Some(vault)
+                if crate::settings::DEFAULT_MEETINGS_FOLDERS
+                    .contains(&self.settings.audio.meetings_folder.as_str()) =>
+            {
                 sooth_vault::config::under_sync_base(&vault.root, &self.settings.audio.meetings_folder)
             }
             _ => sooth_vault::normalize(&self.settings.audio.meetings_folder),
@@ -874,7 +886,7 @@ impl App {
         };
         let plan = vault.organize_plan(&self.meetings_folder());
         if plan.is_empty() {
-            self.notify("As notas do dia e as reuniões já estão nas pastas por data");
+            self.notify(t("app.dated_notes_already_organized"));
             return;
         }
         self.dialog = Some(dialogs::Dialog::OrganizeNotes(plan));
@@ -890,10 +902,11 @@ impl App {
             }
         }
         if moved == total {
-            self.notify(format!("{moved} notas organizadas em pastas por data"));
+            self.notify(tn("app.dated_notes_organized", moved as u64, &[]));
         } else {
-            self.error(format!(
-                "{moved} de {total} notas organizadas; as outras não puderam ser movidas"
+            self.error(tf(
+                "app.dated_notes_partially_organized",
+                &[("moved", &moved), ("total", &total)],
             ));
         }
     }
@@ -947,7 +960,7 @@ impl App {
                     FileKind::of(&target),
                     FileKind::Image | FileKind::Audio | FileKind::Video | FileKind::Pdf | FileKind::Canvas
                 ) {
-                    self.error(format!("Arquivo não encontrado: {target}"));
+                    self.error(tf("app.file_not_found", &[("path", &target)]));
                     return;
                 }
                 let Some(vault) = &mut self.vault else {
@@ -955,7 +968,7 @@ impl App {
                 };
                 match vault.create_note(&folder, &stem, "") {
                     Ok(path) => {
-                        self.notify(format!("Nota \"{stem}\" criada"));
+                        self.notify(tf("app.note_created", &[("name", &stem)]));
                         path
                     }
                     Err(err) => {
@@ -1057,7 +1070,7 @@ impl App {
                     to: PathBuf::from(&to),
                 });
                 if !modified.is_empty() {
-                    self.notify(format!("Links atualizados em {} nota(s)", modified.len()));
+                    self.notify(tn("app.links_updated", modified.len() as u64, &[]));
                 }
                 self.update_destination();
             }
@@ -1087,10 +1100,7 @@ impl App {
                     }
                 }
                 self.dispatch_file_event(FileEvent::Deleted(PathBuf::from(path)));
-                self.notify(format!(
-                    "\"{}\" movido para a lixeira do cofre (.trash)",
-                    sooth_vault::name_of(path)
-                ));
+                self.notify(tf("app.moved_to_trash", &[("name", &sooth_vault::name_of(path))]));
                 self.update_destination();
             }
             Err(err) => self.error(err.to_string()),
@@ -1122,9 +1132,9 @@ impl App {
         if let Err(err) = sooth_vault::config::save_bookmarks(&vault.root, &self.bookmarks) {
             self.error(err.to_string());
         } else if existing.is_some() {
-            self.notify("Removido dos favoritos");
+            self.notify(t("app.bookmark_removed"));
         } else {
-            self.notify("Adicionado aos favoritos");
+            self.notify(t("app.bookmark_added"));
         }
     }
 
@@ -1336,7 +1346,7 @@ impl App {
                         self.approve_proposal(&id);
                     } else if accepted {
                         self.finish_proposal(&id);
-                        self.notify("Sugestão aplicada");
+                        self.notify(t("app.suggestion_applied"));
                     } else {
                         self.reject_proposal(&id);
                     }
@@ -1370,14 +1380,14 @@ impl App {
     pub fn transcribe(&mut self, audio: &str) {
         if let Some(id) = sooth_recordings::id_from_url(audio) {
             let Some(path) = sooth_recordings::load(&id).and_then(|s| s.main_audio()) else {
-                self.error("O áudio desta gravação não está neste computador.");
+                self.error(t("app.recording_audio_missing"));
                 return;
             };
             if self.transcription.enqueue(Job {
                 audio: audio.to_string(),
                 path,
             }) {
-                self.notify("Transcrevendo a gravação");
+                self.notify(t("app.transcribing_recording"));
             }
             return;
         }
@@ -1386,14 +1396,14 @@ impl App {
         };
         let path = vault.abs(audio);
         if !media::is_opus(&path) {
-            self.error("Só gravações OGG Opus podem ser transcritas por enquanto.");
+            self.error(t("app.only_opus"));
             return;
         }
         if self.transcription.enqueue(Job {
             audio: audio.to_string(),
             path,
         }) {
-            self.notify(format!("Transcrevendo {}", sooth_vault::name_of(audio)));
+            self.notify(tf("app.transcribing_file", &[("name", &sooth_vault::name_of(audio))]));
         }
     }
 
@@ -1428,10 +1438,7 @@ impl App {
             }
         }
         for path in conflicts {
-            self.error(format!(
-                "{} mudou fora do sooth enquanto você editava. A sua versão será salva por cima.",
-                sooth_vault::name_of(&path)
-            ));
+            self.error(tf("app.changed_outside", &[("name", &sooth_vault::name_of(&path))]));
         }
     }
 
@@ -1551,9 +1558,9 @@ impl App {
             None => {
                 let folder = sooth_vault::dated_folder(&meetings_folder, saved.started_at.date_naive());
                 let kind = if saved.origin == Origin::Auto {
-                    "Reunião"
+                    t("content.meeting")
                 } else {
-                    "Gravação"
+                    t("content.recording")
                 };
                 let stem = format!("{} {kind}", saved.started_at.format("%Y-%m-%d %H.%M"));
                 let card = session
@@ -1562,24 +1569,27 @@ impl App {
                     .map(|c| format!("card: \"{}\"\n", c.replace('"', "'")))
                     .unwrap_or_default();
                 let mut content = format!(
-                    "---\ntags: [{}]\ndata: {}\nduracao: {}\ngravacao: {}\n{card}---\n# {kind} {}\n\n{}\n",
+                    "---\ntags: [{}]\n{}: {}\n{}: {}\n{}: {}\n{card}---\n# {kind} {}\n\n{}\n",
                     if saved.origin == Origin::Auto {
-                        "reuniao"
+                        t("content.tag_meeting")
                     } else {
-                        "gravacao"
+                        t("content.tag_recording")
                     },
+                    t("content.key_date"),
                     saved.started_at.format("%Y-%m-%d %H:%M"),
+                    t("content.key_duration"),
                     session.duration_text(),
+                    t("content.key_recording"),
                     session.id,
-                    saved.started_at.format("%d/%m/%Y %H:%M"),
+                    saved.started_at.format(t("content.heading_datetime_format")),
                     session.link(),
                 );
                 if !markers.is_empty() {
-                    content.push_str("\n## Marcadores\n");
+                    content.push_str(&format!("\n## {}\n", t("content.markers")));
                     content.push_str(&markers);
                     content.push('\n');
                 }
-                content.push_str("\n## Notas\n\n");
+                content.push_str(&format!("\n## {}\n\n", t("content.notes")));
                 match vault.create_note(&folder, &stem, &content) {
                     Ok(path) => path,
                     Err(err) => {
@@ -1591,13 +1601,15 @@ impl App {
         };
         session.note = Some(note_path.clone());
         if let Err(err) = sooth_recordings::save(&session) {
-            self.error(format!("Não foi possível atualizar a gravação: {err}"));
+            self.error(tf("app.recording_update_failed", &[("error", &err)]));
         }
         self.invalidate_sessions();
-        self.notify(format!(
-            "Gravação de {} salva em {}",
-            session.duration_text(),
-            sooth_vault::stem_of(&note_path)
+        self.notify(tf(
+            "app.recording_saved",
+            &[
+                ("duration", &session.duration_text()),
+                ("note", &sooth_vault::stem_of(&note_path)),
+            ],
         ));
         if !self.tabs.iter().any(|t| t.path() == Some(note_path.as_str())) {
             let kind = self.make_tab_kind(&note_path);
@@ -1633,11 +1645,11 @@ impl App {
 
     fn handle_session_transcribed(&mut self, id: &str, text: &str) {
         let Some(mut session) = sooth_recordings::load(id) else {
-            self.error(format!("Gravação {id} não encontrada."));
+            self.error(tf("app.recording_not_found", &[("id", &id)]));
             return;
         };
         if let Err(err) = std::fs::write(session.dir().join(sooth_recordings::TRANSCRIPT_FILE), text) {
-            self.error(format!("Não foi possível salvar a transcrição: {err}"));
+            self.error(tf("app.transcript_save_failed", &[("error", &err)]));
         }
         session.transcript = Some(sooth_recordings::TRANSCRIPT_FILE.to_string());
         session.transcribed_at = Some(now_local().to_rfc3339());
@@ -1653,7 +1665,7 @@ impl App {
             notes.insert(0, note);
         }
         let Some(note_path) = notes.first().cloned() else {
-            self.notify("Transcrição salva junto da gravação (nenhuma nota aponta para ela).");
+            self.notify(t("app.transcript_saved_unlinked"));
             return;
         };
         let apply = |content: &str| sooth_recordings::insert_transcript(content, &needle, &callout);
@@ -1663,9 +1675,9 @@ impl App {
             {
                 note.text = apply(&note.text);
                 note.edited_at = Some(Instant::now());
-                self.notify(format!(
-                    "Transcrição adicionada em {}",
-                    sooth_vault::stem_of(&note_path)
+                self.notify(tf(
+                    "app.transcript_added",
+                    &[("note", &sooth_vault::stem_of(&note_path))],
                 ));
                 return;
             }
@@ -1675,9 +1687,9 @@ impl App {
         };
         let content = vault.read_text(&note_path).unwrap_or_default();
         match vault.write_text(&note_path, &apply(&content)) {
-            Ok(()) => self.notify(format!(
-                "Transcrição adicionada em {}",
-                sooth_vault::stem_of(&note_path)
+            Ok(()) => self.notify(tf(
+                "app.transcript_added",
+                &[("note", &sooth_vault::stem_of(&note_path))],
             )),
             Err(err) => self.error(err.to_string()),
         }
@@ -1692,7 +1704,7 @@ impl App {
             return;
         };
         let audio_name = sooth_vault::name_of(audio).to_string();
-        let callout_head = format!("> [!transcript]- Transcrição · {audio_name}");
+        let callout_head = format!("> [!transcript]- {} · {audio_name}", t("content.transcript"));
         let callout: String = std::iter::once(callout_head.clone())
             .chain(text.lines().map(|l| format!("> {l}")))
             .collect::<Vec<_>>()
@@ -1706,9 +1718,12 @@ impl App {
         sources.dedup_by(|a, b| a.0 == b.0);
         if sources.is_empty() {
             let folder = sooth_vault::parent_of(audio).to_string();
-            let stem = format!(
-                "{} (transcrição)",
-                audio_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&audio_name)
+            let stem = tf(
+                "content.transcript_note",
+                &[(
+                    "name",
+                    &audio_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&audio_name),
+                )],
             );
             let link = vault.make_link(audio, &sooth_vault::join(&folder, &format!("{stem}.md")), "", "", true);
             let content = format!("{link}\n{callout}\n");
@@ -1716,7 +1731,7 @@ impl App {
                 return;
             };
             match vault.create_note(&folder, &stem, &content) {
-                Ok(path) => self.notify(format!("Transcrição salva em {}", sooth_vault::stem_of(&path))),
+                Ok(path) => self.notify(tf("app.transcript_saved_in", &[("note", &sooth_vault::stem_of(&path))])),
                 Err(err) => self.error(err.to_string()),
             }
             return;
@@ -1751,9 +1766,9 @@ impl App {
             {
                 note.text = apply(&note.text);
                 note.edited_at = Some(Instant::now());
-                self.notify(format!(
-                    "Transcrição adicionada em {}",
-                    sooth_vault::stem_of(&note_path)
+                self.notify(tf(
+                    "app.transcript_added",
+                    &[("note", &sooth_vault::stem_of(&note_path))],
                 ));
                 return;
             }
@@ -1763,9 +1778,9 @@ impl App {
         };
         let content = vault.read_text(&note_path).unwrap_or_default();
         match vault.write_text(&note_path, &apply(&content)) {
-            Ok(()) => self.notify(format!(
-                "Transcrição adicionada em {}",
-                sooth_vault::stem_of(&note_path)
+            Ok(()) => self.notify(tf(
+                "app.transcript_added",
+                &[("note", &sooth_vault::stem_of(&note_path))],
             )),
             Err(err) => self.error(err.to_string()),
         }
@@ -1803,7 +1818,7 @@ impl App {
             self.settings.github_token.clone(),
             operation,
         ) {
-            self.notify("Já existe uma sincronização em andamento.");
+            self.notify(t("app.sync_in_progress"));
         }
     }
 
@@ -1819,7 +1834,7 @@ impl App {
             Err(err) => {
                 self.sync_ui.last_error = Some(err.clone());
                 if !matches!(outcome.operation, Operation::Status) {
-                    self.error(format!("Git: {err}"));
+                    self.error(tf("app.git_error", &[("error", &err)]));
                 }
             }
             Ok(result) => {
@@ -1834,7 +1849,7 @@ impl App {
                         self.sync_ui.status = Some(status);
                         if announce {
                             self.sync_ui.conflicts_announced = true;
-                            self.notify("Há uma sincronização com conflitos pendente neste cofre.");
+                            self.notify(t("app.sync_conflicts_pending"));
                             self.open_conflicts(None);
                         }
                     }
@@ -1843,34 +1858,31 @@ impl App {
                         pulled = report.pulled.clone();
                         self.sync_ui.conflicts = report.conflicts.clone();
                         if !report.conflicts.is_empty() {
-                            self.error(format!(
-                                "{} arquivo(s) mudaram aqui e no remoto. Compare e escolha o que fica.",
-                                report.conflicts.len()
-                            ));
+                            self.error(tn("app.sync_conflicts", report.conflicts.len() as u64, &[]));
                             self.open_conflicts(None);
                         } else if manual || report.committed > 0 || !report.pulled.is_empty() {
                             let mut parts = Vec::new();
                             if report.committed > 0 {
-                                parts.push(format!("{} arquivo(s) no commit", report.committed));
+                                parts.push(tn("app.sync_part_committed", report.committed as u64, &[]));
                             }
                             if !report.pulled.is_empty() {
-                                parts.push(format!("{} recebido(s)", report.pulled.len()));
+                                parts.push(tn("app.sync_part_received", report.pulled.len() as u64, &[]));
                             }
                             if report.pushed {
-                                parts.push("enviado".to_string());
+                                parts.push(t("app.sync_part_pushed").to_string());
                             }
                             if parts.is_empty() {
-                                parts.push("nada novo".into());
+                                parts.push(t("app.sync_part_nothing_new").into());
                             }
-                            self.notify(format!("Sincronizado · {}", parts.join(" · ")));
+                            self.notify(tf("app.synced", &[("details", &parts.join(" · "))]));
                         }
                         self.sync_ui.message.clear();
                     }
                     SyncResult::Committed(count) => {
                         self.notify(if count == 0 {
-                            "Nada para commitar".to_string()
+                            t("app.nothing_to_commit").to_string()
                         } else {
-                            format!("Commit com {count} arquivo(s)")
+                            tn("app.committed", count as u64, &[])
                         });
                         self.sync_ui.message.clear();
                     }
@@ -1878,22 +1890,23 @@ impl App {
                         pulled = files.clone();
                         self.sync_ui.conflicts = conflicts.clone();
                         if !conflicts.is_empty() {
-                            self.error(format!(
-                                "{} arquivo(s) mudaram aqui e no remoto. Compare e escolha o que fica.",
-                                conflicts.len()
-                            ));
+                            self.error(tn("app.sync_conflicts", conflicts.len() as u64, &[]));
                             self.open_conflicts(None);
                         } else if manual || !files.is_empty() {
-                            self.notify(format!("Pull · {} arquivo(s) atualizados", files.len()));
+                            self.notify(tn("app.pulled", files.len() as u64, &[]));
                         }
                     }
-                    SyncResult::Pushed(done) => self.notify(if done { "Push concluído" } else { "Nada para enviar" }),
+                    SyncResult::Pushed(done) => self.notify(if done {
+                        t("app.push_done")
+                    } else {
+                        t("app.nothing_to_push")
+                    }),
                     SyncResult::Initialized => {
-                        self.notify("Repositório git criado no cofre");
+                        self.notify(t("app.repo_created"));
                         self.load_sync_settings();
                     }
                     SyncResult::RemoteSet => {
-                        self.notify("Remoto configurado");
+                        self.notify(t("app.remote_set"));
                         self.load_sync_settings();
                     }
                     SyncResult::Log { path, commits } => {
@@ -1909,14 +1922,14 @@ impl App {
                             }
                         }
                     }
-                    SyncResult::Discarded => self.notify("Alteração descartada"),
+                    SyncResult::Discarded => self.notify(t("app.change_discarded")),
                     SyncResult::Continued(pushed) => {
                         self.sync_ui.conflicts.clear();
                         self.sync_ui.last_sync = Some(now_local());
                         self.notify(if pushed {
-                            "Sincronização concluída e enviada"
+                            t("app.sync_done_pushed")
                         } else {
-                            "Sincronização concluída"
+                            t("app.sync_done")
                         });
                         if let Some(index) = self.tabs.iter().position(|t| matches!(t.kind, TabKind::Conflicts(_))) {
                             self.close_tab(index);
@@ -1924,7 +1937,7 @@ impl App {
                     }
                     SyncResult::Aborted => {
                         self.sync_ui.conflicts.clear();
-                        self.notify("Sincronização desfeita: os arquivos voltaram ao estado anterior ao pull");
+                        self.notify(t("app.sync_aborted"));
                         if let Some(index) = self.tabs.iter().position(|t| matches!(t.kind, TabKind::Conflicts(_))) {
                             self.close_tab(index);
                         }
@@ -1994,13 +2007,13 @@ impl App {
                 AppEvent::RecordingChanged | AppEvent::TranscriptionProgress => {}
                 AppEvent::RecordingSaved(saved) => self.handle_recording_saved(*saved),
                 AppEvent::RecordingDiscarded { seconds } => {
-                    self.notify(format!("Gravação automática de {seconds}s descartada (curta demais)"))
+                    self.notify(tf("app.auto_recording_discarded", &[("seconds", &seconds)]))
                 }
                 AppEvent::RecordingError(err) => self.error(err),
                 AppEvent::Transcribed { audio, text } => self.handle_transcribed(&audio, &text),
-                AppEvent::TranscriptionFailed { audio, error } => self.error(format!(
-                    "Transcrição de {} falhou: {error}",
-                    sooth_vault::name_of(&audio)
+                AppEvent::TranscriptionFailed { audio, error } => self.error(tf(
+                    "app.transcription_failed",
+                    &[("name", &sooth_vault::name_of(&audio)), ("error", &error)],
                 )),
                 AppEvent::Peaks { key, result } => self.media.peaks_loaded(key, result),
                 AppEvent::Image { key, image } => self.media.image_loaded(ctx, key, image),
@@ -2015,7 +2028,7 @@ impl App {
                     self.dialog = None;
                     match result {
                         Ok(path) => self.open_vault(path),
-                        Err(err) => self.error(format!("Falha ao clonar: {err}")),
+                        Err(err) => self.error(tf("app.clone_failed", &[("error", &err)])),
                     }
                 }
                 AppEvent::ShowWindow => {
@@ -2044,7 +2057,10 @@ impl App {
         match self.recording.add_marker("") {
             Ok(at) => {
                 let seconds = at.as_secs();
-                self.notify(format!("Marcador em {:02}:{:02}", seconds / 60, seconds % 60));
+                self.notify(tf(
+                    "app.marker_added",
+                    &[("time", &format!("{:02}:{:02}", seconds / 60, seconds % 60))],
+                ));
             }
             Err(err) => self.error(err),
         }

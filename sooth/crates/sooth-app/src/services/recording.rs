@@ -8,6 +8,7 @@ use sooth_audio::{MicProbe, MixMode, Recorder, RecorderError, RecorderState};
 use sooth_screen::{Event as ScreenEvent, Options as ScreenOptions, ScreenRecorder};
 
 use super::{AppEvent, Events};
+use crate::i18n::{t, tf};
 use crate::settings::AudioSettings;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -142,7 +143,7 @@ impl RecordingService {
         }
         let destination = lock(&self.destination).clone();
         if destination.vault_root.is_none() {
-            return Err("Abra um cofre antes de gravar.".into());
+            return Err(t("recording.open_vault_first").into());
         }
         let mode = MixMode::from_setting(&lock(&self.settings).mix_mode);
         let started_at = Local::now();
@@ -211,12 +212,11 @@ impl RecordingService {
                 }
                 let _ = std::fs::write(&token_path, token);
             }
-            ScreenEvent::LowDisk => events.send(AppEvent::RecordingError(
-                "Pouco espaço em disco: a captura de tela foi pausada.".into(),
-            )),
-            ScreenEvent::Failed(message) => {
-                events.send(AppEvent::RecordingError(format!("Captura de tela: {message}")))
-            }
+            ScreenEvent::LowDisk => events.send(AppEvent::RecordingError(t("recording.low_disk").into())),
+            ScreenEvent::Failed(message) => events.send(AppEvent::RecordingError(tf(
+                "recording.screen_failed",
+                &[("error", &message)],
+            ))),
             ScreenEvent::Started { .. } => events.send(AppEvent::RecordingChanged),
         };
         Some(ScreenRecorder::start(options, clock, on_event))
@@ -261,7 +261,7 @@ impl RecordingService {
             return result.map(|_| ()).map_err(|e| e.to_string());
         }
         let Some(root) = current.destination.vault_root.clone() else {
-            return Err("Cofre indisponível".into());
+            return Err(t("recording.vault_unavailable").into());
         };
         let id = current.id.clone();
         let mut session = sooth_recordings::Session::new(
@@ -290,9 +290,9 @@ impl RecordingService {
         let events = self.events.clone();
         std::thread::spawn(move || {
             if let Err(err) = std::fs::create_dir_all(session.dir()) {
-                events.send(AppEvent::RecordingError(format!(
-                    "Não foi possível criar a pasta da gravação: {err}. O arquivo continua em {}",
-                    path.display()
+                events.send(AppEvent::RecordingError(tf(
+                    "recording.create_folder_failed",
+                    &[("error", &err), ("path", &path.display())],
                 )));
                 return;
             }
@@ -302,9 +302,9 @@ impl RecordingService {
                     true
                 });
             if !moved {
-                events.send(AppEvent::RecordingError(format!(
-                    "Não foi possível mover a gravação. O arquivo continua em {}",
-                    path.display()
+                events.send(AppEvent::RecordingError(tf(
+                    "recording.move_failed",
+                    &[("path", &path.display())],
                 )));
                 return;
             }
@@ -312,8 +312,9 @@ impl RecordingService {
                 let _ = std::fs::remove_dir(dir);
             }
             if let Err(err) = sooth_recordings::save(&session) {
-                events.send(AppEvent::RecordingError(format!(
-                    "Não foi possível salvar a gravação: {err}"
+                events.send(AppEvent::RecordingError(tf(
+                    "recording.save_failed",
+                    &[("error", &err)],
                 )));
                 return;
             }

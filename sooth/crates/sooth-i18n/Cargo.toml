@@ -1,0 +1,11 @@
+[package]
+name = "sooth-i18n"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = ["detect"]
+detect = ["dep:sys-locale"]
+
+[dependencies]
+sys-locale = { version = "0.3", optional = true }

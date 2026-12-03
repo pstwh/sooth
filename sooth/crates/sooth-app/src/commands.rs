@@ -3,13 +3,29 @@ use sooth_api::{CommandContext, icons};
 
 use crate::app::{App, LeftPanel, RightPanel};
 use crate::editor::Mode;
+use crate::i18n::{t, tn};
 use crate::services::sync::Operation;
 use crate::views::{dialogs, palette};
 use crate::workspace::TabKind;
 
+#[derive(Clone, Copy)]
+pub struct Title(fn() -> &'static str);
+
+impl Title {
+    pub fn text(self) -> &'static str {
+        (self.0)()
+    }
+}
+
+impl From<Title> for String {
+    fn from(title: Title) -> Self {
+        title.text().to_string()
+    }
+}
+
 pub struct Builtin {
     pub id: &'static str,
-    pub name: &'static str,
+    pub name: Title,
     pub icon: &'static str,
     pub keys: Option<(Modifiers, Key)>,
 }
@@ -27,379 +43,379 @@ const ALT: Modifiers = Modifiers::ALT;
 pub const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "palette",
-        name: "Abrir paleta de comandos",
+        name: Title(|| t("commands.title.palette")),
         icon: icons::COMMAND,
         keys: Some((CMD, Key::P)),
     },
     Builtin {
         id: "switcher",
-        name: "Troca rápida: abrir arquivo",
+        name: Title(|| t("commands.title.switcher")),
         icon: icons::MAGNIFYING_GLASS,
         keys: Some((CMD, Key::O)),
     },
     Builtin {
         id: "new-note",
-        name: "Nova nota",
+        name: Title(|| t("commands.title.new_note")),
         icon: icons::NOTE_PENCIL,
         keys: Some((CMD, Key::N)),
     },
     Builtin {
         id: "new-unique",
-        name: "Nova nota única (Zettelkasten)",
+        name: Title(|| t("commands.title.new_unique")),
         icon: icons::NOTE,
         keys: None,
     },
     Builtin {
         id: "new-folder",
-        name: "Nova pasta",
+        name: Title(|| t("commands.title.new_folder")),
         icon: icons::FOLDER_PLUS,
         keys: None,
     },
     Builtin {
         id: "daily",
-        name: "Abrir nota diária de hoje",
+        name: Title(|| t("commands.title.daily")),
         icon: icons::CALENDAR_DOT,
         keys: Some((CMD_SHIFT, Key::D)),
     },
     Builtin {
         id: "daily-prev",
-        name: "Nota diária anterior",
+        name: Title(|| t("commands.title.daily_prev")),
         icon: icons::CARET_LEFT,
         keys: None,
     },
     Builtin {
         id: "daily-next",
-        name: "Próxima nota diária",
+        name: Title(|| t("commands.title.daily_next")),
         icon: icons::CARET_RIGHT,
         keys: None,
     },
     Builtin {
         id: "organize-dated-notes",
-        name: "Organizar notas do dia e reuniões em pastas por data",
+        name: Title(|| t("commands.title.organize_dated_notes")),
         icon: icons::FOLDER_OPEN,
         keys: None,
     },
     Builtin {
         id: "search",
-        name: "Buscar em todas as notas",
+        name: Title(|| t("commands.title.search")),
         icon: icons::MAGNIFYING_GLASS,
         keys: Some((CMD_SHIFT, Key::F)),
     },
     Builtin {
         id: "find",
-        name: "Buscar e substituir na nota",
+        name: Title(|| t("commands.title.find")),
         icon: icons::MAGNIFYING_GLASS,
         keys: Some((CMD, Key::F)),
     },
     Builtin {
         id: "toggle-mode",
-        name: "Alternar edição e leitura",
+        name: Title(|| t("commands.title.toggle_mode")),
         icon: icons::BOOK_OPEN,
         keys: Some((CMD, Key::E)),
     },
     Builtin {
         id: "split-mode",
-        name: "Editar com prévia ao lado",
+        name: Title(|| t("commands.title.split_mode")),
         icon: icons::COLUMNS,
         keys: None,
     },
     Builtin {
         id: "save",
-        name: "Salvar",
+        name: Title(|| t("commands.title.save")),
         icon: icons::FLOPPY_DISK,
         keys: Some((CMD, Key::S)),
     },
     Builtin {
         id: "close-tab",
-        name: "Fechar aba",
+        name: Title(|| t("commands.title.close_tab")),
         icon: icons::X,
         keys: Some((CMD, Key::W)),
     },
     Builtin {
         id: "reopen-tab",
-        name: "Reabrir aba fechada",
+        name: Title(|| t("commands.title.reopen_tab")),
         icon: icons::ARROW_COUNTER_CLOCKWISE,
         keys: Some((CMD_SHIFT, Key::T)),
     },
     Builtin {
         id: "next-tab",
-        name: "Próxima aba",
+        name: Title(|| t("commands.title.next_tab")),
         icon: icons::ARROW_RIGHT,
         keys: Some((Modifiers::CTRL, Key::Tab)),
     },
     Builtin {
         id: "back",
-        name: "Voltar",
+        name: Title(|| t("commands.title.back")),
         icon: icons::ARROW_LEFT,
         keys: Some((ALT, Key::ArrowLeft)),
     },
     Builtin {
         id: "forward",
-        name: "Avançar",
+        name: Title(|| t("commands.title.forward")),
         icon: icons::ARROW_RIGHT,
         keys: Some((ALT, Key::ArrowRight)),
     },
     Builtin {
         id: "assistant",
-        name: "Abrir o assistente",
+        name: Title(|| t("commands.title.assistant")),
         icon: icons::SPARKLE,
         keys: Some((CMD_SHIFT, Key::A)),
     },
     Builtin {
         id: "export-pdf",
-        name: "Exportar a nota como PDF",
+        name: Title(|| t("commands.title.export_pdf")),
         icon: icons::FILE_PDF,
         keys: None,
     },
     Builtin {
         id: "refresh-vault",
-        name: "Atualizar os arquivos do cofre (recarregar do disco)",
+        name: Title(|| t("commands.title.refresh_vault")),
         icon: icons::ARROW_CLOCKWISE,
         keys: None,
     },
     Builtin {
         id: "briefing",
-        name: "Seu dia: resumo do que está previsto para hoje",
+        name: Title(|| t("commands.title.briefing")),
         icon: icons::SUN,
         keys: None,
     },
     Builtin {
         id: "connections",
-        name: "Gerenciar conexões do assistente",
+        name: Title(|| t("commands.title.connections")),
         icon: icons::PLUGS_CONNECTED,
         keys: None,
     },
     Builtin {
         id: "mention-note",
-        name: "Citar a nota aberta no assistente",
+        name: Title(|| t("commands.title.mention_note")),
         icon: icons::AT,
         keys: None,
     },
     Builtin {
         id: "graph",
-        name: "Abrir grafo",
+        name: Title(|| t("commands.title.graph")),
         icon: icons::GRAPH,
         keys: Some((CMD, Key::G)),
     },
     Builtin {
         id: "recordings",
-        name: "Abrir gravações",
+        name: Title(|| t("commands.title.recordings")),
         icon: icons::WAVEFORM,
         keys: None,
     },
     Builtin {
         id: "settings",
-        name: "Abrir ajustes",
+        name: Title(|| t("commands.title.settings")),
         icon: icons::GEAR_SIX,
         keys: Some((CMD, Key::Comma)),
     },
     Builtin {
         id: "record",
-        name: "Iniciar ou parar gravação",
+        name: Title(|| t("commands.title.record")),
         icon: icons::RECORD,
         keys: Some((CMD_SHIFT, Key::R)),
     },
     Builtin {
         id: "marker",
-        name: "Adicionar marcador na gravação",
+        name: Title(|| t("commands.title.marker")),
         icon: icons::FLAG,
         keys: Some((CMD_SHIFT, Key::K)),
     },
     Builtin {
         id: "import-legacy",
-        name: "Importar da aplicação legada",
+        name: Title(|| t("commands.title.import_legacy")),
         icon: icons::DOWNLOAD_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "transcribe-note",
-        name: "Transcrever gravações desta nota",
+        name: Title(|| t("commands.title.transcribe_note")),
         icon: icons::TEXT_ALIGN_LEFT,
         keys: None,
     },
     Builtin {
         id: "sync",
-        name: "Git: sincronizar (commit, pull e push)",
+        name: Title(|| t("commands.title.sync")),
         icon: icons::ARROWS_CLOCKWISE,
         keys: Some((CMD_SHIFT, Key::S)),
     },
     Builtin {
         id: "commit",
-        name: "Git: commit de tudo",
+        name: Title(|| t("commands.title.commit")),
         icon: icons::GIT_COMMIT,
         keys: Some((CMD_SHIFT, Key::M)),
     },
     Builtin {
         id: "pull",
-        name: "Git: pull",
+        name: Title(|| t("commands.title.pull")),
         icon: icons::CLOUD_ARROW_DOWN,
         keys: None,
     },
     Builtin {
         id: "push",
-        name: "Git: push",
+        name: Title(|| t("commands.title.push")),
         icon: icons::CLOUD_ARROW_UP,
         keys: Some((CMD_SHIFT, Key::P)),
     },
     Builtin {
         id: "git-panel",
-        name: "Git: abrir controle de versão",
+        name: Title(|| t("commands.title.git_panel")),
         icon: icons::GIT_BRANCH,
         keys: None,
     },
     Builtin {
         id: "history",
-        name: "Git: histórico da nota",
+        name: Title(|| t("commands.title.history")),
         icon: icons::CLOCK,
         keys: None,
     },
     Builtin {
         id: "bookmark",
-        name: "Favoritar ou desfavoritar nota",
+        name: Title(|| t("commands.title.bookmark")),
         icon: icons::BOOKMARK_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "rename",
-        name: "Renomear arquivo",
+        name: Title(|| t("commands.title.rename")),
         icon: icons::PENCIL_SIMPLE,
         keys: Some((Modifiers::NONE, Key::F2)),
     },
     Builtin {
         id: "move",
-        name: "Mover arquivo para outra pasta",
+        name: Title(|| t("commands.title.move")),
         icon: icons::FOLDER_OPEN,
         keys: None,
     },
     Builtin {
         id: "delete",
-        name: "Apagar arquivo",
+        name: Title(|| t("commands.title.delete")),
         icon: icons::TRASH,
         keys: None,
     },
     Builtin {
         id: "template",
-        name: "Inserir modelo",
+        name: Title(|| t("commands.title.template")),
         icon: icons::STACK,
         keys: Some((ALT, Key::T)),
     },
     Builtin {
         id: "insert-date",
-        name: "Inserir data de hoje",
+        name: Title(|| t("commands.title.insert_date")),
         icon: icons::CALENDAR_BLANK,
         keys: None,
     },
     Builtin {
         id: "insert-time",
-        name: "Inserir hora atual",
+        name: Title(|| t("commands.title.insert_time")),
         icon: icons::CLOCK,
         keys: None,
     },
     Builtin {
         id: "copy-link",
-        name: "Copiar link para a nota",
+        name: Title(|| t("commands.title.copy_link")),
         icon: icons::LINK_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "random",
-        name: "Abrir nota aleatória",
+        name: Title(|| t("commands.title.random")),
         icon: icons::SPARKLE,
         keys: None,
     },
     Builtin {
         id: "toggle-left",
-        name: "Mostrar ou ocultar barra lateral esquerda",
+        name: Title(|| t("commands.title.toggle_left")),
         icon: icons::SIDEBAR_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "toggle-right",
-        name: "Mostrar ou ocultar barra lateral direita",
+        name: Title(|| t("commands.title.toggle_right")),
         icon: icons::SIDEBAR_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "backlinks",
-        name: "Mostrar menções",
+        name: Title(|| t("commands.title.backlinks")),
         icon: icons::LINK,
         keys: None,
     },
     Builtin {
         id: "outline",
-        name: "Mostrar estrutura da nota",
+        name: Title(|| t("commands.title.outline")),
         icon: icons::LIST_BULLETS,
         keys: None,
     },
     Builtin {
         id: "local-graph",
-        name: "Mostrar grafo local",
+        name: Title(|| t("commands.title.local_graph")),
         icon: icons::GRAPH,
         keys: None,
     },
     Builtin {
         id: "tags",
-        name: "Mostrar tags",
+        name: Title(|| t("commands.title.tags")),
         icon: icons::HASH,
         keys: None,
     },
     Builtin {
         id: "bookmarks",
-        name: "Mostrar favoritos",
+        name: Title(|| t("commands.title.bookmarks")),
         icon: icons::BOOKMARKS_SIMPLE,
         keys: None,
     },
     Builtin {
         id: "files",
-        name: "Mostrar arquivos",
+        name: Title(|| t("commands.title.files")),
         icon: icons::FOLDER,
         keys: None,
     },
     Builtin {
         id: "theme-light",
-        name: "Tema claro",
+        name: Title(|| t("commands.title.theme_light")),
         icon: icons::SUN,
         keys: None,
     },
     Builtin {
         id: "theme-dark",
-        name: "Tema escuro",
+        name: Title(|| t("commands.title.theme_dark")),
         icon: icons::MOON,
         keys: None,
     },
     Builtin {
         id: "theme-system",
-        name: "Tema do sistema",
+        name: Title(|| t("commands.title.theme_system")),
         icon: icons::CIRCLE_HALF,
         keys: None,
     },
     Builtin {
         id: "open-vault-folder",
-        name: "Abrir pasta do cofre no gerenciador de arquivos",
+        name: Title(|| t("commands.title.open_vault_folder")),
         icon: icons::FOLDER_OPEN,
         keys: None,
     },
     Builtin {
         id: "switch-vault",
-        name: "Trocar de cofre",
+        name: Title(|| t("commands.title.switch_vault")),
         icon: icons::ARCHIVE,
         keys: None,
     },
     Builtin {
         id: "rescan-plugins",
-        name: "Procurar plugins novos",
+        name: Title(|| t("commands.title.rescan_plugins")),
         icon: icons::PUZZLE_PIECE,
         keys: None,
     },
     Builtin {
         id: "zoom-in",
-        name: "Aumentar fonte do editor",
+        name: Title(|| t("commands.title.zoom_in")),
         icon: icons::MAGNIFYING_GLASS_PLUS,
         keys: Some((CMD, Key::Equals)),
     },
     Builtin {
         id: "zoom-out",
-        name: "Diminuir fonte do editor",
+        name: Title(|| t("commands.title.zoom_out")),
         icon: icons::MAGNIFYING_GLASS_MINUS,
         keys: Some((CMD, Key::Minus)),
     },
@@ -446,7 +462,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
             let parent = app.explorer.selected_folder(app.vault.as_ref());
             app.dialog = Some(dialogs::Dialog::NewFolder {
                 parent,
-                name: "Nova pasta".into(),
+                name: t("content.new_folder").into(),
             });
         }
         "daily" => app.open_daily(chrono::Local::now().date_naive()),
@@ -523,7 +539,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
         "refresh-vault" => app.refresh_vault(),
         "export-pdf" => match app.active_path() {
             Some(path) => crate::views::export::open(app, &path),
-            None => app.error("Abra uma nota para exportar"),
+            None => app.error(t("commands.open_note_to_export")),
         },
         "mention-note" => {
             crate::views::assistant::mention_active_note(app);
@@ -564,7 +580,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
                     .map(|id| format!("{}{id}", sooth_recordings::LINK_PREFIX)),
             );
             if audios.is_empty() {
-                app.notify("Esta nota não tem gravações incorporadas.");
+                app.notify(t("commands.no_embedded_recordings"));
             }
             for audio in audios {
                 app.transcribe(&audio);
@@ -631,7 +647,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
         "copy-link" => {
             if let (Some(path), Some(vault)) = (app.active_path(), &app.vault) {
                 ctx.copy_text(vault.make_link(&path, "", "", "", false));
-                app.notify("Link copiado");
+                app.notify(t("commands.link_copied"));
             }
         }
         "random" => {
@@ -692,7 +708,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, id: &str) {
             app.plugins.discover(&dirs, &app.settings.disabled_plugins);
             app.with_plugin_context(|plugins, cx| plugins.ensure_loaded(cx));
             let added = app.plugins.plugins.len() - before;
-            app.notify(format!("{added} plugin(s) novo(s) carregado(s)"));
+            app.notify(tn("commands.plugins_loaded", added as u64, &[]));
         }
         "zoom-in" => {
             app.settings.editor_font_size = (app.settings.editor_font_size + 1.0).min(28.0);

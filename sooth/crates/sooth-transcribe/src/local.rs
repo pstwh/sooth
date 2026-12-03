@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::i18n::{t, tf};
 use crate::{Result, TranscribeError, Transcriber};
 
 pub const DEFAULT_MODEL: &str = "ggml-org/Qwen3-ASR-1.7B-GGUF:Q8_0";
@@ -109,15 +110,15 @@ impl LocalServer {
         loop {
             if cancelled() {
                 self.stop();
-                return Err(TranscribeError::Other("transcrição cancelada".into()));
+                return Err(TranscribeError::Other(t("transcribe.cancelled").into()));
             }
             if let Some(child) = self.child.as_mut()
                 && let Ok(Some(status)) = child.try_wait()
             {
                 self.stop();
-                return Err(TranscribeError::Other(format!(
-                    "servidor local encerrou ({status}): {}",
-                    log_tail(&log_path(&self.data_dir))
+                return Err(TranscribeError::Other(tf(
+                    "transcribe.server_exited",
+                    &[("status", &status), ("log", &log_tail(&log_path(&self.data_dir)))],
                 )));
             }
             if transcriber.health().is_ok() {
@@ -125,7 +126,7 @@ impl LocalServer {
             }
             if Instant::now() >= deadline {
                 self.stop();
-                return Err(TranscribeError::Other("servidor local não ficou pronto a tempo".into()));
+                return Err(TranscribeError::Other(t("transcribe.server_timeout").into()));
             }
             std::thread::sleep(POLL_INTERVAL);
         }
@@ -142,13 +143,10 @@ impl LocalServer {
     }
 
     fn spawn(&mut self, config: &LocalConfig) -> Result<()> {
-        let llama = find_llama_server(&config.llama_bin).ok_or_else(|| {
-            TranscribeError::Other(
-                "llama-server não encontrado: instale o llama.cpp ou informe o caminho em Ajustes".into(),
-            )
-        })?;
-        let server = find_asr_server()
-            .ok_or_else(|| TranscribeError::Other("sooth-asr-server não encontrado ao lado do app".into()))?;
+        let llama = find_llama_server(&config.llama_bin)
+            .ok_or_else(|| TranscribeError::Other(t("transcribe.llama_missing").into()))?;
+        let server =
+            find_asr_server().ok_or_else(|| TranscribeError::Other(t("transcribe.asr_server_missing").into()))?;
         std::fs::create_dir_all(&self.data_dir)?;
         let log = File::create(log_path(&self.data_dir))?;
         let mut command = Command::new(server);

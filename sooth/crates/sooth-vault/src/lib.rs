@@ -1,4 +1,5 @@
 pub mod config;
+mod i18n;
 pub mod moment;
 pub mod parse;
 pub mod proposals;
@@ -33,9 +34,9 @@ pub const TRASH_DIR: &str = ".trash";
 pub enum VaultError {
     #[error("{0}")]
     Io(#[from] std::io::Error),
-    #[error("já existe um arquivo em {0}")]
+    #[error("{}", crate::i18n::tf("vault.file_exists", &[("path", &.0)]))]
     Exists(String),
-    #[error("caminho inválido: {0}")]
+    #[error("{}", crate::i18n::tf("vault.invalid_path", &[("path", &.0)]))]
     InvalidPath(String),
 }
 
@@ -1471,7 +1472,7 @@ mod tests {
         assert_eq!(config::under_sync_base(&root, "notas/Reuniões"), "notas/Reuniões");
         let vault = Vault::open(root.clone());
         let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
-        assert_eq!(vault.daily_note_path(day), "notas/Diário/2026/11/28/2026-11-28.md");
+        assert_eq!(vault.daily_note_path(day), "notas/Daily/2026/11/28/2026-11-28.md");
         std::fs::remove_dir_all(root).unwrap();
     }
 

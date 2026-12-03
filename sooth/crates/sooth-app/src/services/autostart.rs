@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::i18n::t;
+
 fn entry_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -19,7 +21,8 @@ pub fn enabled() -> bool {
 
 fn entry(exe: &std::path::Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=sooth\nComment=Notas, gravação e transcrição de reuniões\nExec=\"{}\"\nIcon=sooth\nTerminal=false\nStartupWMClass=sooth\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=sooth\nComment={}\nExec=\"{}\"\nIcon=sooth\nTerminal=false\nStartupWMClass=sooth\nX-GNOME-Autostart-enabled=true\n",
+        t("startup.desktop_comment"),
         exe.display()
     )
 }

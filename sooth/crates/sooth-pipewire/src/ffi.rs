@@ -43,7 +43,7 @@ pub unsafe extern "C" fn soothpw_start(
     error: *mut *mut c_char,
 ) -> *mut c_void {
     if fd < 0 {
-        unsafe { write_error(error, "descritor do PipeWire inválido".into()) };
+        unsafe { write_error(error, "invalid PipeWire file descriptor".into()) };
         return null_mut();
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };

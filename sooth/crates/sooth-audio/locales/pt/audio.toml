@@ -1,0 +1,11 @@
+[audio]
+busy = "já existe uma gravação em andamento"
+idle = "nenhuma gravação em andamento"
+no_microphone = "nenhum microfone encontrado"
+capture_failed = "falha na captura de áudio: {error}"
+stream_microphone = "microfone"
+stream_system = "sistema"
+stream_playback = "reprodução"
+default_device = "padrão"
+device_not_found = "dispositivo de áudio não encontrado"
+unsupported_format = "formato de áudio não suportado: {format}"

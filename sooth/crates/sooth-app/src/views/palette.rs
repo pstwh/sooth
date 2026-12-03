@@ -7,6 +7,7 @@ use sooth_vault::search::fuzzy_score;
 
 use crate::app::App;
 use crate::commands;
+use crate::i18n::{t, tf};
 
 #[derive(Clone, PartialEq)]
 pub enum Mode {
@@ -99,18 +100,19 @@ fn items(app: &App, state: &PaletteState) -> Vec<Item> {
     match &state.mode {
         Mode::Commands => {
             for builtin in commands::BUILTINS {
-                if let Some(score) = fuzzy_score(builtin.name, query) {
+                let name = builtin.name.text();
+                if let Some(score) = fuzzy_score(name, query) {
                     out.push(Item {
                         entry: Entry::Builtin(builtin.id),
                         icon: builtin.icon.to_string(),
-                        label: builtin.name.to_string(),
+                        label: name.to_string(),
                         detail: commands::shortcut_label(builtin.keys),
                         score,
                     });
                 }
             }
             for (plugin, page) in app.plugins.all_pages() {
-                let label = format!("Abrir {}", page.title);
+                let label = tf("palette.open_page", &[("title", &page.title)]);
                 if let Some(score) = fuzzy_score(&label, query) {
                     out.push(Item {
                         icon: if page.icon.is_empty() {
@@ -160,7 +162,7 @@ fn items(app: &App, state: &PaletteState) -> Vec<Item> {
                         entry: Entry::File(path.clone()),
                         icon: icons::CLOCK.into(),
                         label: path.strip_suffix(".md").unwrap_or(path).to_string(),
-                        detail: "recente".into(),
+                        detail: t("palette.recent").into(),
                         score: 1000 - rank as i64,
                     });
                 }
@@ -219,7 +221,7 @@ fn items(app: &App, state: &PaletteState) -> Vec<Item> {
                 out.push(Item {
                     entry: Entry::Create(query.to_string()),
                     icon: icons::NOTE_PENCIL.into(),
-                    label: format!("Criar \"{query}\""),
+                    label: tf("palette.create", &[("name", &query)]),
                     detail: "Shift+Enter".into(),
                     score: i64::MIN,
                 });
@@ -307,10 +309,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let width = 600.0f32.min(screen.width() - 40.0);
     let placeholder = match &state.mode {
-        Mode::Commands => "Digite um comando…",
-        Mode::Files => "Buscar arquivo… (Enter abre, Ctrl+Enter em nova aba, Shift+Enter cria)",
-        Mode::Templates => "Escolha um modelo…",
-        Mode::Move(_) => "Mover para a pasta…",
+        Mode::Commands => t("palette.placeholder_commands"),
+        Mode::Files => t("palette.placeholder_files"),
+        Mode::Templates => t("palette.placeholder_templates"),
+        Mode::Move(_) => t("palette.placeholder_move"),
     };
     let modal = egui::Modal::new(Id::unique("palette"))
         .backdrop_color(palette.backdrop.gamma_multiply(0.6))
@@ -343,10 +345,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.separator();
                     if list.is_empty() {
                         let message = match &state.mode {
-                            Mode::Templates => {
-                                "Nenhum modelo. Defina a pasta de modelos em Ajustes > Notas diárias e modelos."
-                            }
-                            _ => "Nada encontrado.",
+                            Mode::Templates => t("palette.no_templates"),
+                            _ => t("palette.nothing_found"),
                         };
                         ui.label(
                             RichText::new(message)
@@ -461,7 +461,7 @@ fn apply(app: &mut App, ctx: &egui::Context, entry: Entry, new_tab: bool, mode: 
             let content = vault.apply_template(&template, &title);
             match app.active_note() {
                 Some(note) => note.pending_insert.push(content),
-                None => app.notify("Abra uma nota para inserir o modelo."),
+                None => app.notify(t("palette.open_note_for_template")),
             }
         }
         Entry::Folder(folder) => {

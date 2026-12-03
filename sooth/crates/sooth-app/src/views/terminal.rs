@@ -6,6 +6,7 @@ use egui::{
 use sooth_api::theme::{self, Palette};
 use vt100::MouseProtocolMode;
 
+use crate::i18n::tn;
 use crate::services::terminal::TerminalSession;
 
 const FONT_SIZE: f32 = 13.5;
@@ -565,7 +566,7 @@ pub fn show(ui: &mut Ui, rect: Rect, session: &mut TerminalSession, state: &mut 
         }
     }
     if state.scroll > 0 {
-        let label = format!("↑ {} linhas acima · role para baixo para voltar", state.scroll);
+        let label = tn("terminal.scrolled_up", state.scroll as u64, &[]);
         let galley = painter.layout_no_wrap(label, theme::regular(11.5), palette.on_ink);
         let pill = Rect::from_center_size(
             pos2(rect.center().x, rect.max.y - 22.0),

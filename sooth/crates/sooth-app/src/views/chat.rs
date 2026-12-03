@@ -7,6 +7,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::{App, Home};
+use crate::i18n::{t, tf};
 use crate::markdown::render::{self, Env};
 use crate::plugins::HostAction;
 use crate::services::connections;
@@ -70,9 +71,12 @@ fn proposals(app: &mut App, ui: &mut Ui) {
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(format!("Sugestão: {}", sooth_vault::stem_of(&item.proposal.path)))
-                                .font(theme::semibold(12.5))
-                                .color(palette.text),
+                            RichText::new(tf(
+                                "chat.proposal_title",
+                                &[("note", &sooth_vault::stem_of(&item.proposal.path))],
+                            ))
+                            .font(theme::semibold(12.5))
+                            .color(palette.text),
                         )
                         .truncate(),
                     );
@@ -87,7 +91,7 @@ fn proposals(app: &mut App, ui: &mut Ui) {
                 );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    if widgets::Button::primary("Aprovar")
+                    if widgets::Button::primary(t("chat.approve"))
                         .icon(icons::CHECK)
                         .small()
                         .show(ui)
@@ -99,7 +103,7 @@ fn proposals(app: &mut App, ui: &mut Ui) {
                             applied: false,
                         });
                     }
-                    if widgets::Button::new("Reprovar")
+                    if widgets::Button::new(t("chat.reject"))
                         .icon(icons::X)
                         .small()
                         .show(ui)
@@ -115,7 +119,7 @@ fn proposals(app: &mut App, ui: &mut Ui) {
                         .vault
                         .as_ref()
                         .is_some_and(|v| v.files.contains_key(&item.proposal.path));
-                    if !open_here && exists && widgets::Button::plain("Ver prévia").small().show(ui).clicked() {
+                    if !open_here && exists && widgets::Button::plain(t("chat.preview")).small().show(ui).clicked() {
                         app.actions.push(HostAction::Open {
                             path: item.proposal.path.clone(),
                             new_tab: false,
@@ -136,14 +140,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.add_space(8.0);
         ui.add(
             egui::Label::new(
-                RichText::new("Escolha o Claude Code ou o Codex na aba Assistente para conversar aqui sobre o que você está vendo.")
+                RichText::new(t("chat.choose_agent_body"))
                     .font(theme::regular(12.5))
                     .color(palette.text_secondary),
             )
             .wrap(),
         );
         ui.add_space(8.0);
-        if widgets::Button::primary("Escolher assistente")
+        if widgets::Button::primary(t("chat.choose_agent"))
             .icon(icons::SPARKLE)
             .small()
             .show(ui)
@@ -162,13 +166,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 .color(palette.accent),
         );
         ui.label(
-            RichText::new(agent.name)
+            RichText::new(agent.label())
                 .font(theme::semibold(12.5))
                 .color(palette.text),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !app.side_chat.turns.is_empty()
-                && widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, "Nova conversa", 22.0, None).clicked()
+                && widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, t("chat.new_conversation"), 22.0, None).clicked()
             {
                 app.side_chat.reset();
             }
@@ -177,7 +181,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some(path) = &active {
         ui.add(
             egui::Label::new(
-                RichText::new(format!("Vendo: {}", sooth_vault::name_of(path)))
+                RichText::new(tf("chat.viewing", &[("name", &sooth_vault::name_of(path))]))
                     .font(theme::regular(11.0))
                     .color(palette.text_tertiary),
             )
@@ -202,11 +206,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             if app.side_chat.turns.is_empty() {
                 ui.add(
                     egui::Label::new(
-                        RichText::new(
-                            "Pergunte sobre o que está aberto ou peça uma mudança, como \"organize este desenho\" ou \"resuma esta nota em tópicos\". As mudanças chegam como sugestão, com prévia para você aprovar ou reprovar.",
-                        )
-                        .font(theme::regular(12.0))
-                        .color(palette.text_tertiary),
+                        RichText::new(t("chat.empty_hint"))
+                            .font(theme::regular(12.0))
+                            .color(palette.text_tertiary),
                     )
                     .wrap(),
                 );
@@ -270,7 +272,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(12.0).color(palette.text_tertiary));
                         ui.label(
-                            RichText::new("pensando…")
+                            RichText::new(t("chat.thinking"))
                                 .font(theme::regular(11.5))
                                 .color(palette.text_tertiary),
                         );
@@ -278,9 +280,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
             }
             if let Some(error) = &app.side_chat.error {
-                ui.add(
-                    egui::Label::new(RichText::new(error).font(theme::regular(12.0)).color(palette.red)).wrap(),
-                );
+                ui.add(egui::Label::new(RichText::new(error).font(theme::regular(12.0)).color(palette.red)).wrap());
             }
             ui.add_space(4.0);
             proposals(app, ui);
@@ -299,7 +299,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.horizontal_wrapped(|ui| {
                     for (index, path) in app.side_chat.attachments.clone().iter().enumerate() {
                         thumbnail(app, ui, path, 48.0);
-                        if widgets::icon_button_ex(ui, icons::X, "Remover a imagem", 18.0, None).clicked() {
+                        if widgets::icon_button_ex(ui, icons::X, t("chat.remove_image"), 18.0, None).clicked() {
                             remove = Some(index);
                         }
                     }
@@ -312,7 +312,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let response = ui.add(
                 TextEdit::multiline(&mut app.side_chat.input)
                     .id_salt("side-chat-input")
-                    .hint_text("Pergunte ou peça uma mudança… (Ctrl+V cola imagens)")
+                    .hint_text(t("chat.input_hint"))
                     .font(theme::regular(13.0))
                     .frame(Frame::NONE)
                     .desired_rows(2)
@@ -330,7 +330,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 });
                 for image in pasted {
                     if let Err(err) = app.side_chat.attach_image(&image) {
-                        app.side_chat.error = Some(format!("Não foi possível colar a imagem: {err}"));
+                        app.side_chat.error = Some(tf("chat.paste_failed", &[("error", &err)]));
                     }
                 }
             }
@@ -340,13 +340,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Enter envia · Shift+Enter quebra linha")
+                    RichText::new(t("chat.keys_hint"))
                         .font(theme::regular(10.5))
                         .color(palette.text_tertiary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if app.side_chat.running() {
-                        if widgets::icon_button_ex(ui, icons::STOP, "Parar", 24.0, Some(palette.red)).clicked() {
+                        if widgets::icon_button_ex(ui, icons::STOP, t("chat.stop"), 24.0, Some(palette.red)).clicked() {
                             app.side_chat.stop();
                         }
                     } else if widgets::round_button(
@@ -355,7 +355,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         24.0,
                         palette.accent,
                         egui::Color32::WHITE,
-                        "Enviar",
+                        t("chat.send"),
                     )
                     .clicked()
                     {

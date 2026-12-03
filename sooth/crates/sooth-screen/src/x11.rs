@@ -8,6 +8,7 @@ use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder, Windo
 use x11rb::rust_connection::RustConnection;
 
 use crate::frame::{Frame, PixelOrder};
+use crate::i18n::{t, tf};
 use crate::source::{Opened, Source};
 
 const LAYOUT_REFRESH: Duration = Duration::from_secs(30);
@@ -79,7 +80,7 @@ pub struct X11Source {
 fn pixel_order(connection: &RustConnection, screen_index: usize) -> Result<PixelOrder, String> {
     let setup = connection.setup();
     if setup.image_byte_order != ImageOrder::LSB_FIRST {
-        return Err("servidor X com ordem de bytes não suportada".into());
+        return Err(t("screen.x11_byte_order").into());
     }
     let screen = &setup.roots[screen_index];
     let depth = screen.root_depth;
@@ -90,18 +91,18 @@ fn pixel_order(connection: &RustConnection, screen_index: usize) -> Result<Pixel
         .map(|format| format.bits_per_pixel)
         .unwrap_or(0);
     if bits != 32 {
-        return Err(format!("profundidade de cor não suportada ({depth} bits, {bits} bpp)"));
+        return Err(tf("screen.x11_depth", &[("depth", &depth), ("bits", &bits)]));
     }
     let visual = screen
         .allowed_depths
         .iter()
         .flat_map(|allowed| allowed.visuals.iter())
         .find(|visual| visual.visual_id == screen.root_visual)
-        .ok_or("visual raiz não encontrado")?;
+        .ok_or(t("screen.x11_root_visual"))?;
     match (visual.red_mask, visual.blue_mask) {
         (0x00ff_0000, 0x0000_00ff) => Ok(PixelOrder::Bgrx),
         (0x0000_00ff, 0x00ff_0000) => Ok(PixelOrder::Rgbx),
-        _ => Err("formato de pixel do servidor X não suportado".into()),
+        _ => Err(t("screen.x11_pixel_format").into()),
     }
 }
 
@@ -135,7 +136,7 @@ fn shm_supported(connection: &RustConnection) -> bool {
 
 pub fn open() -> Result<Opened, String> {
     let (connection, screen_index) =
-        x11rb::connect(None).map_err(|err| format!("não foi possível conectar ao servidor X: {err}"))?;
+        x11rb::connect(None).map_err(|err| tf("screen.x11_connect", &[("error", &err)]))?;
     let order = pixel_order(&connection, screen_index)?;
     let screen = &connection.setup().roots[screen_index];
     let root = screen.root;

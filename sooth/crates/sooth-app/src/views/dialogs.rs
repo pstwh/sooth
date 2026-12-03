@@ -3,6 +3,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::widgets::{self, Button};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 
 pub enum Dialog {
     ConfirmDelete(String),
@@ -59,21 +60,26 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut answer = None;
             let (_, close) = sheet(ctx, "confirm-delete", 360.0, |ui| {
                 ui.label(
-                    RichText::new(format!("Apagar \"{}\"?", sooth_vault::name_of(&path)))
+                    RichText::new(tf("dialogs.delete_title", &[("name", &sooth_vault::name_of(&path))]))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.label(
-                    RichText::new("O arquivo vai para a lixeira do cofre (.trash), como no Obsidian.")
+                    RichText::new(t("dialogs.delete_hint"))
                         .font(theme::regular(12.5))
                         .color(palette.text_secondary),
                 );
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Apagar").tint(palette.red).show(ui).clicked() || enter {
+                    if Button::primary(t("dialogs.delete"))
+                        .tint(palette.red)
+                        .show(ui)
+                        .clicked()
+                        || enter
+                    {
                         answer = Some(true);
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -92,24 +98,26 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut answer = None;
             let (_, close) = sheet(ctx, "confirm-delete-recording", 380.0, |ui| {
                 ui.label(
-                    RichText::new("Apagar esta gravação?")
+                    RichText::new(t("dialogs.delete_recording_title"))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.label(
-                    RichText::new(
-                        "O áudio e as telas vão para a lixeira das gravações (recordings/.trash). \
-                         A nota e a transcrição no cofre continuam.",
-                    )
-                    .font(theme::regular(12.5))
-                    .color(palette.text_secondary),
+                    RichText::new(t("dialogs.delete_recording_hint"))
+                        .font(theme::regular(12.5))
+                        .color(palette.text_secondary),
                 );
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Apagar").tint(palette.red).show(ui).clicked() || enter {
+                    if Button::primary(t("dialogs.delete"))
+                        .tint(palette.red)
+                        .show(ui)
+                        .clicked()
+                        || enter
+                    {
                         answer = Some(true);
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -128,17 +136,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut answer = None;
             let (_, close) = sheet(ctx, "organize-notes", 520.0, |ui| {
                 ui.label(
-                    RichText::new(format!("Organizar {} notas em pastas por data?", plan.len()))
+                    RichText::new(tn("dialogs.organize_title", plan.len() as u64, &[]))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.label(
-                    RichText::new(
-                        "Notas do dia soltas e reuniões vão para pastas AAAA/MM/DD. Os links para elas são \
-                         atualizados e o nome dos arquivos não muda.",
-                    )
-                    .font(theme::regular(12.5))
-                    .color(palette.text_secondary),
+                    RichText::new(t("dialogs.organize_hint"))
+                        .font(theme::regular(12.5))
+                        .color(palette.text_secondary),
                 );
                 ui.add_space(8.0);
                 for (from, to) in plan.iter().take(6) {
@@ -150,17 +155,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 if plan.len() > 6 {
                     ui.label(
-                        RichText::new(format!("e mais {}", plan.len() - 6))
+                        RichText::new(tf("dialogs.organize_more", &[("count", &(plan.len() - 6))]))
                             .font(theme::regular(12.0))
                             .color(palette.text_tertiary),
                     );
                 }
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Organizar").show(ui).clicked() || enter {
+                    if Button::primary(t("dialogs.organize")).show(ui).clicked() || enter {
                         answer = Some(true);
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -181,12 +186,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let is_folder = app.vault.as_ref().is_some_and(|v| v.is_folder(&path));
             let (_, close) = sheet(ctx, "rename", 400.0, |ui| {
                 ui.label(
-                    RichText::new("Renomear")
+                    RichText::new(t("dialogs.rename_title"))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.add_space(8.0);
-                let response = widgets::text_field(ui, "rename-field", &mut name, "Nome", 400.0);
+                let response = widgets::text_field(ui, "rename-field", &mut name, t("dialogs.name"), 400.0);
                 if !response.has_focus() && !response.lost_focus() {
                     response.request_focus();
                 }
@@ -197,19 +202,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 let always = app.vault.as_ref().is_some_and(|v| v.app.always_update_links);
                 ui.label(
                     RichText::new(if always {
-                        "Os links para este arquivo serão atualizados em todo o cofre."
+                        t("dialogs.rename_links_updated")
                     } else {
-                        "\"Atualizar links\" está desligado nas configurações do cofre."
+                        t("dialogs.rename_links_off")
                     })
                     .font(theme::regular(11.5))
                     .color(palette.text_tertiary),
                 );
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Renomear").show(ui).clicked() {
+                    if Button::primary(t("dialogs.rename")).show(ui).clicked() {
                         submit = true;
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         cancel = true;
                     }
                 });
@@ -245,19 +250,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut cancel = false;
             let (_, close) = sheet(ctx, "new-folder", 380.0, |ui| {
                 ui.label(
-                    RichText::new("Nova pasta")
+                    RichText::new(t("dialogs.new_folder_title"))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 if let Some(parent) = parent.as_ref().filter(|p| !p.is_empty()) {
                     ui.label(
-                        RichText::new(format!("em {parent}"))
+                        RichText::new(tf("dialogs.new_folder_in", &[("parent", parent)]))
                             .font(theme::regular(12.0))
                             .color(palette.text_secondary),
                     );
                 }
                 ui.add_space(8.0);
-                let response = widgets::text_field(ui, "folder-field", &mut name, "Nome da pasta", 380.0);
+                let response = widgets::text_field(ui, "folder-field", &mut name, t("dialogs.folder_name"), 380.0);
                 if !response.has_focus() && !response.lost_focus() {
                     response.request_focus();
                 }
@@ -266,10 +271,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Criar").show(ui).clicked() {
+                    if Button::primary(t("dialogs.create")).show(ui).clicked() {
                         submit = true;
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         cancel = true;
                     }
                 });
@@ -299,16 +304,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut cancel = false;
             let (_, close) = sheet(ctx, "create-vault", 440.0, |ui| {
                 ui.label(
-                    RichText::new("Criar novo cofre")
+                    RichText::new(t("dialogs.create_vault_title"))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.add_space(8.0);
-                widgets::text_field(ui, "vault-name", &mut name, "Nome do cofre", 440.0);
+                widgets::text_field(ui, "vault-name", &mut name, t("dialogs.vault_name"), 440.0);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    widgets::text_field(ui, "vault-parent", &mut parent, "Pasta onde criar", 330.0);
-                    if Button::new("Escolher").small().show(ui).clicked()
+                    widgets::text_field(ui, "vault-parent", &mut parent, t("dialogs.create_in"), 330.0);
+                    if Button::new(t("dialogs.choose")).small().show(ui).clicked()
                         && let Some(folder) = rfd::FileDialog::new().pick_folder()
                     {
                         parent = folder.to_string_lossy().to_string();
@@ -316,10 +321,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 });
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if Button::primary("Criar").show(ui).clicked() {
+                    if Button::primary(t("dialogs.create")).show(ui).clicked() {
                         submit = true;
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         cancel = true;
                     }
                 });
@@ -330,8 +335,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     Ok(()) => {
                         let _ = std::fs::write(root.join(".obsidian").join("app.json"), "{}");
                         let _ = std::fs::write(
-                            root.join("Bem-vindo.md"),
-                            "# Bem-vindo ao sooth\n\nEste cofre é compatível com o Obsidian. Crie notas com Ctrl+N, ligue ideias com [[links]] e grave reuniões pelo botão Gravar.\n",
+                            root.join(format!("{}.md", t("content.welcome_note"))),
+                            format!("# {}\n\n{}\n", t("content.welcome_title"), t("content.welcome_body")),
                         );
                         app.open_vault(root);
                     }
@@ -354,17 +359,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             let mut cancel = false;
             let (_, close) = sheet(ctx, "clone-vault", 480.0, |ui| {
                 ui.label(
-                    RichText::new("Clonar cofre do GitHub")
+                    RichText::new(t("dialogs.clone_vault_title"))
                         .font(theme::semibold(15.0))
                         .color(palette.text),
                 );
                 ui.label(
-                    RichText::new("Use SSH (git@github.com:...) ou HTTPS. Para repositórios privados via HTTPS, informe o token em Ajustes > Sincronização.")
+                    RichText::new(t("dialogs.clone_vault_hint"))
                         .font(theme::regular(12.0))
                         .color(palette.text_secondary),
                 );
                 ui.add_space(8.0);
-                widgets::text_field(ui, "clone-url", &mut url, "git@github.com:voce/cofre.git", 480.0);
+                widgets::text_field(ui, "clone-url", &mut url, t("dialogs.clone_url_placeholder"), 480.0);
                 ui.add_space(6.0);
                 if name.is_empty() {
                     name = url
@@ -375,11 +380,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .trim_end_matches(".git")
                         .to_string();
                 }
-                widgets::text_field(ui, "clone-name", &mut name, "Nome da pasta", 480.0);
+                widgets::text_field(ui, "clone-name", &mut name, t("dialogs.folder_name"), 480.0);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    widgets::text_field(ui, "clone-parent", &mut parent, "Pasta onde clonar", 370.0);
-                    if Button::new("Escolher").small().show(ui).clicked()
+                    widgets::text_field(ui, "clone-parent", &mut parent, t("dialogs.clone_in"), 370.0);
+                    if Button::new(t("dialogs.choose")).small().show(ui).clicked()
                         && let Some(folder) = rfd::FileDialog::new().pick_folder()
                     {
                         parent = folder.to_string_lossy().to_string();
@@ -389,10 +394,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if running {
                         ui.add(egui::Spinner::new());
-                    } else if Button::primary("Clonar").show(ui).clicked() {
+                    } else if Button::primary(t("dialogs.clone")).show(ui).clicked() {
                         submit = true;
                     }
-                    if Button::new("Cancelar").show(ui).clicked() {
+                    if Button::new(t("dialogs.cancel")).show(ui).clicked() {
                         cancel = true;
                     }
                 });

@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sooth_vault::moment;
 
+use crate::i18n::{t, tf};
+
+mod i18n;
+
 pub const OBSIDIAN_GIT_ID: &str = "obsidian-git";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,7 +341,7 @@ impl Git {
             .command()
             .args(args)
             .output()
-            .map_err(|e| format!("git não encontrado: {e}"))?;
+            .map_err(|e| tf("sync.git_not_found", &[("error", &e)]))?;
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).to_string())
         } else {
@@ -350,7 +354,7 @@ impl Git {
             .command()
             .args(args)
             .output()
-            .map_err(|e| format!("git não encontrado: {e}"))?;
+            .map_err(|e| tf("sync.git_not_found", &[("error", &e)]))?;
         if output.status.success() {
             Ok(output.stdout)
         } else {
@@ -455,7 +459,7 @@ impl Git {
     pub fn continue_operation(&self, settings: &Settings) -> Result<bool, String> {
         let status = self.status()?;
         if !status.conflicts().is_empty() {
-            return Err("Ainda há arquivos em conflito.".into());
+            return Err(t("sync.conflicts_remaining").into());
         }
         match status.in_progress {
             Some(InProgress::Rebase) => {
@@ -501,7 +505,7 @@ impl Git {
     }
 
     pub fn clone_into(url: &str, target: &Path, token: &str) -> Result<(), String> {
-        let parent = target.parent().ok_or("destino inválido")?;
+        let parent = target.parent().ok_or(t("sync.invalid_destination"))?;
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         let git = Git {
             vault_root: parent.to_path_buf(),
@@ -614,7 +618,10 @@ impl Git {
                 .map(|c| c.path.clone())
                 .collect();
             if !still_marked.is_empty() {
-                return Err(format!("Resolva os conflitos antes: {}", still_marked.join(", ")));
+                return Err(tf(
+                    "sync.resolve_conflicts_first",
+                    &[("files", &still_marked.join(", "))],
+                ));
             }
         }
         self.run(&["add", "-A"])?;

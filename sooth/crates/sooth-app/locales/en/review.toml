@@ -1,0 +1,13 @@
+[review]
+assistant_suggestion = "Assistant suggestion"
+file_changed_since = "The file changed after the suggestion: approving replaces those changes."
+approve = "Approve"
+reject = "Reject"
+show_changes = "Show changes"
+show_current_note = "Show current note"
+unchanged_lines.one = "··· {count} unchanged line"
+unchanged_lines.other = "··· {count} unchanged lines"
+assistant_suggested = "The assistant suggested changes to \"{name}\" ({summary}). Open the preview to approve."
+apply_failed = "Could not apply the suggestion: {error}"
+applied = "Suggestion applied"
+discarded = "Suggestion discarded"

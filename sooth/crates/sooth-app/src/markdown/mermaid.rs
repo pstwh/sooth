@@ -5,6 +5,7 @@ use egui::{Color32, ColorImage, TextureHandle, TextureOptions, Ui, Vec2, vec2};
 use mermaid_rs_renderer::{LayoutConfig, Theme, compute_layout, parse_mermaid, render_svg};
 use resvg::{tiny_skia, usvg};
 
+use crate::i18n::t;
 use crate::memo::{SharedCache, TextCache, key_of};
 
 const RASTER_SCALE: f32 = 2.0;
@@ -70,7 +71,7 @@ pub fn svg(source: &str, dark: bool, background: Color32) -> Result<String, Stri
         let layout = compute_layout(&parsed.graph, &theme, &config);
         Ok(render_svg(&layout, &theme, &config))
     })
-    .map_err(|_| "o diagrama não pôde ser desenhado".to_string())?
+    .map_err(|_| t("markdown.diagram_failed").to_string())?
 }
 
 fn draw(source: &str, dark: bool, background: Color32) -> Result<(ColorImage, Vec2), String> {
@@ -83,12 +84,12 @@ fn draw(source: &str, dark: bool, background: Color32) -> Result<(ColorImage, Ve
     let tree = usvg::Tree::from_str(&svg, &options).map_err(|error| error.to_string())?;
     let size = vec2(tree.size().width(), tree.size().height());
     if size.x < 1.0 || size.y < 1.0 {
-        return Err("diagrama vazio".into());
+        return Err(t("markdown.diagram_empty").into());
     }
     let scale = RASTER_SCALE.min(MAX_PIXELS / size.x.max(size.y));
     let width = (size.x * scale).ceil() as u32;
     let height = (size.y * scale).ceil() as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("diagrama grande demais")?;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(t("markdown.diagram_too_large"))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(scale, scale),
@@ -115,7 +116,7 @@ pub fn diagram(ui: &Ui, source: &str, dark: bool, background: Color32) -> Arc<Mu
         ctx: ui.ctx().clone(),
     };
     if WORKER.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
-        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Diagram::Failed("o desenho de diagramas parou".into());
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Diagram::Failed(t("markdown.diagram_worker_stopped").into());
     }
     slot
 }

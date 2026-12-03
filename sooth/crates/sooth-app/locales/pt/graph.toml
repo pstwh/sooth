@@ -1,0 +1,9 @@
+[graph]
+stats = "{notes} notas · {links} ligações"
+filter_by_path = "Filtrar por caminho"
+tags = "Tags"
+attachments = "Anexos"
+unresolved = "Não criadas"
+orphans = "Órfãs"
+depth = "Profundidade"
+fit = "Enquadrar (duplo clique)"

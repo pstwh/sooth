@@ -11,6 +11,7 @@ use sooth_sync::{Credentials, Git, InProgress, Segment};
 use sooth_vault::FileKind;
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::services::sync::Operation;
 use crate::views::center::page_header;
 use crate::workspace::TabKind;
@@ -166,7 +167,10 @@ fn resolve(app: &mut App, repo_path: &str, content: Option<Vec<u8>>) {
             if let Some(vault) = &mut app.vault {
                 vault.refresh(&vault_path);
             }
-            app.notify(format!("{} resolvido", sooth_vault::name_of(&vault_path)));
+            app.notify(tf(
+                "conflicts.resolved_file",
+                &[("name", &sooth_vault::name_of(&vault_path))],
+            ));
             app.refresh_git_status();
         }
         Err(err) => app.error(err),
@@ -188,7 +192,7 @@ fn side_label(ui: &mut Ui, title: &str, detail: &str, color: Color32) {
 
 fn size_text(data: &Option<Arc<Vec<u8>>>) -> String {
     match data {
-        None => "apagado".to_string(),
+        None => t("conflicts.deleted").to_string(),
         Some(bytes) if bytes.len() >= 1024 * 1024 => format!("{:.1} MB", bytes.len() as f64 / 1048576.0),
         Some(bytes) if bytes.len() >= 1024 => format!("{} KB", bytes.len() / 1024),
         Some(bytes) => format!("{} bytes", bytes.len()),
@@ -201,15 +205,15 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
     let in_progress = app.sync_ui.status.as_ref().and_then(|s| s.in_progress);
     let busy = app.sync.busy();
     let subtitle = match (conflicts.len(), in_progress) {
-        (0, Some(_)) => "Tudo resolvido. Conclua para enviar.".to_string(),
-        (0, None) => "Nenhum conflito pendente.".to_string(),
-        (n, Some(InProgress::Rebase)) => format!("{n} arquivo(s) · rebase em andamento"),
-        (n, _) => format!("{n} arquivo(s) · merge em andamento"),
+        (0, Some(_)) => t("conflicts.all_resolved").to_string(),
+        (0, None) => t("conflicts.none_pending_sentence").to_string(),
+        (n, Some(InProgress::Rebase)) => tn("conflicts.files_rebase", n as u64, &[]),
+        (n, _) => tn("conflicts.files_merge", n as u64, &[]),
     };
     let mut action: Option<Operation> = None;
-    page_header(ui, "Conflitos", &subtitle);
+    page_header(ui, t("conflicts.title"), &subtitle);
     ui.label(
-        RichText::new("Este computador e o remoto mudaram os mesmos arquivos. Compare as duas versões e escolha o que fica; nada é gravado até você resolver cada arquivo.")
+        RichText::new(t("conflicts.explanation"))
             .font(theme::regular(13.0))
             .color(palette.text_secondary),
     );
@@ -217,20 +221,20 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
     ui.horizontal(|ui| {
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             if in_progress.is_some()
-                && widgets::Button::new("Desfazer sincronização")
+                && widgets::Button::new(t("conflicts.undo_sync"))
                     .icon(icons::ARROW_COUNTER_CLOCKWISE)
                     .enabled(!busy)
                     .show(ui)
-                    .on_hover_text("Volta ao estado de antes do pull; suas alterações locais continuam")
+                    .on_hover_text(t("conflicts.undo_sync_tooltip"))
                     .clicked()
             {
                 action = Some(Operation::Abort);
             }
-            if widgets::Button::primary("Concluir sincronização")
+            if widgets::Button::primary(t("conflicts.finish_sync"))
                 .icon(icons::CHECK)
                 .enabled(conflicts.is_empty() && in_progress.is_some() && !busy)
                 .show(ui)
-                .on_hover_text("Faz o commit da mescla e envia ao remoto")
+                .on_hover_text(t("conflicts.finish_sync_tooltip"))
                 .clicked()
             {
                 action = Some(Operation::Continue);
@@ -311,7 +315,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                     if !resolved.is_empty() {
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new("Resolvidos")
+                            RichText::new(t("conflicts.resolved"))
                                 .font(theme::medium(12.5))
                                 .color(palette.text_secondary),
                         );
@@ -347,9 +351,9 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
             widgets::empty_state(
                 ui,
                 icons::CHECK_CIRCLE,
-                "Nenhum conflito pendente",
+                t("conflicts.none_pending"),
                 if in_progress.is_some() {
-                    "Clique em Concluir sincronização para terminar."
+                    t("conflicts.click_finish")
                 } else {
                     ""
                 },
@@ -402,20 +406,28 @@ fn detail(app: &mut App, ui: &mut Ui, index: usize, repo: &str) {
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::Button::new("Manter a remota").small().show(ui).clicked() {
+            if widgets::Button::new(t("conflicts.keep_remote"))
+                .small()
+                .show(ui)
+                .clicked()
+            {
                 decision = Some(file.theirs.as_ref().map(|d| d.to_vec()));
             }
-            if widgets::Button::new("Manter a minha").small().show(ui).clicked() {
+            if widgets::Button::new(t("conflicts.keep_mine"))
+                .small()
+                .show(ui)
+                .clicked()
+            {
                 decision = Some(file.ours.as_ref().map(|d| d.to_vec()));
             }
             if kind == Kind::Plugin
                 && file.ours.is_some()
                 && file.theirs.is_some()
-                && widgets::Button::primary("Mesclar as duas")
+                && widgets::Button::primary(t("conflicts.merge_both"))
                     .icon(icons::SPARKLE)
                     .small()
                     .show(ui)
-                    .on_hover_text("Junta as mudanças dos dois lados automaticamente")
+                    .on_hover_text(t("conflicts.merge_both_tooltip"))
                     .clicked()
             {
                 want_merge = true;
@@ -445,7 +457,7 @@ fn detail(app: &mut App, ui: &mut Ui, index: usize, repo: &str) {
         let merged = match result {
             Some(Ok(outcome)) => Ok((Arc::new(outcome.data), outcome.summary)),
             Some(Err(err)) => Err(err),
-            None => Err("Nenhum plugin sabe mesclar este arquivo.".to_string()),
+            None => Err(t("conflicts.no_plugin_merge").to_string()),
         };
         if let Some(TabKind::Conflicts(state)) = app.tabs.get_mut(index).map(|t| &mut t.kind)
             && let Some(file) = state.files.get_mut(repo)
@@ -478,12 +490,12 @@ fn detail(app: &mut App, ui: &mut Ui, index: usize, repo: &str) {
                                                 .color(palette.accent),
                                         );
                                         ui.label(
-                                            RichText::new("Resultado da mescla")
+                                            RichText::new(t("conflicts.merge_result"))
                                                 .font(theme::semibold(13.5))
                                                 .color(palette.text),
                                         );
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if widgets::Button::primary("Usar a mescla")
+                                            if widgets::Button::primary(t("conflicts.use_merge"))
                                                 .icon(icons::CHECK)
                                                 .small()
                                                 .show(ui)
@@ -527,8 +539,8 @@ fn detail(app: &mut App, ui: &mut Ui, index: usize, repo: &str) {
                         ui.set_width(width);
                         side_label(
                             ui,
-                            "Sua versão",
-                            &format!("este computador · {}", size_text(&ours)),
+                            t("conflicts.your_version"),
+                            &tf("conflicts.this_computer", &[("size", &size_text(&ours))]),
                             palette.accent,
                         );
                         ui.add_space(6.0);
@@ -547,8 +559,8 @@ fn detail(app: &mut App, ui: &mut Ui, index: usize, repo: &str) {
                         ui.set_width(width);
                         side_label(
                             ui,
-                            "Versão remota",
-                            &format!("outro computador · {}", size_text(&theirs)),
+                            t("conflicts.remote_version"),
+                            &tf("conflicts.other_computer", &[("size", &size_text(&theirs))]),
                             palette.orange,
                         );
                         ui.add_space(6.0);
@@ -580,7 +592,7 @@ fn preview_side(app: &mut App, ui: &mut Ui, kind: Kind, key: &str, path: &str, d
             .show(ui, |ui| {
                 ui.set_width(width - 36.0);
                 ui.label(
-                    RichText::new("Arquivo apagado nesta versão")
+                    RichText::new(t("conflicts.deleted_in_version"))
                         .font(theme::regular(13.0))
                         .color(palette.text_secondary),
                 );
@@ -600,7 +612,7 @@ fn preview_side(app: &mut App, ui: &mut Ui, kind: Kind, key: &str, path: &str, d
                 .with_plugin_context(|plugins, cx| plugins.preview(ui, &request, cx))
                 .unwrap_or(false);
             if !handled {
-                ui.label(RichText::new("Prévia indisponível para este arquivo.").color(palette.text_secondary));
+                ui.label(RichText::new(t("conflicts.preview_unavailable")).color(palette.text_secondary));
             }
         }
         Kind::Image => {
@@ -614,12 +626,13 @@ fn preview_side(app: &mut App, ui: &mut Ui, kind: Kind, key: &str, path: &str, d
                         .corner_radius(10),
                 );
             } else {
-                ui.label(RichText::new("Imagem inválida").color(palette.text_secondary));
+                ui.label(RichText::new(t("conflicts.invalid_image")).color(palette.text_secondary));
             }
         }
         _ => {
             ui.label(
-                RichText::new(format!("Arquivo binário · {}", size_text(&Some(data)))).color(palette.text_secondary),
+                RichText::new(tf("conflicts.binary_file", &[("size", &size_text(&Some(data)))]))
+                    .color(palette.text_secondary),
             );
         }
     }
@@ -628,17 +641,15 @@ fn preview_side(app: &mut App, ui: &mut Ui, kind: Kind, key: &str, path: &str, d
 fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Option<Vec<u8>>>) {
     let palette = Palette::of(ui.ctx());
     if file.ours.is_none() || file.theirs.is_none() {
-        let (side, other) = if file.ours.is_none() {
-            ("Você apagou", "o remoto editou")
+        let message = if file.ours.is_none() {
+            t("conflicts.you_deleted")
         } else {
-            ("O remoto apagou", "você editou")
+            t("conflicts.remote_deleted")
         };
         ui.label(
-            RichText::new(format!(
-                "{side} este arquivo e {other}. Escolha manter uma das versões acima."
-            ))
-            .font(theme::regular(13.0))
-            .color(palette.text_secondary),
+            RichText::new(message)
+                .font(theme::regular(13.0))
+                .color(palette.text_secondary),
         );
         return;
     }
@@ -647,15 +658,15 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(format!("{done} de {total} trechos decididos"))
+            RichText::new(tf("conflicts.hunks_decided", &[("done", &done), ("total", &total)]))
                 .font(theme::medium(13.0))
                 .color(palette.text_secondary),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             for (choice, label) in [
-                (Choice::Both, "Todas: as duas"),
-                (Choice::Theirs, "Todas: remota"),
-                (Choice::Ours, "Todas: minha"),
+                (Choice::Both, t("conflicts.all_both")),
+                (Choice::Theirs, t("conflicts.all_remote")),
+                (Choice::Ours, t("conflicts.all_mine")),
             ] {
                 if widgets::Button::plain(label).small().show(ui).clicked() {
                     file.choices.iter_mut().for_each(|c| *c = choice);
@@ -677,9 +688,9 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                         let lines: Vec<&str> = text.lines().collect();
                         let shown: String = if lines.len() > 6 {
                             format!(
-                                "{}\n… {} linhas iguais …\n{}",
+                                "{}\n{}\n{}",
                                 lines[..2].join("\n"),
-                                lines.len() - 4,
+                                tn("conflicts.unchanged_lines", (lines.len() - 4) as u64, &[]),
                                 lines[lines.len() - 2..].join("\n")
                             )
                         } else {
@@ -699,8 +710,8 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                         let width = ((ui.available_width() - 12.0) / 2.0).max(120.0);
                         ui.horizontal_top(|ui| {
                             for (side, text, color, choice) in [
-                                ("Sua versão", ours, palette.accent, Choice::Ours),
-                                ("Remota", theirs, palette.orange, Choice::Theirs),
+                                (t("conflicts.your_version"), ours, palette.accent, Choice::Ours),
+                                (t("conflicts.remote"), theirs, palette.orange, Choice::Theirs),
                             ] {
                                 let picked = current == choice || current == Choice::Both;
                                 let response = Frame::new()
@@ -736,7 +747,7 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                                                 }
                                             });
                                             let body = if text.trim().is_empty() {
-                                                "(vazio)".to_string()
+                                                t("conflicts.empty").to_string()
                                             } else {
                                                 text.trim_end_matches('\n').to_string()
                                             };
@@ -751,7 +762,7 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                                     .response
                                     .interact(Sense::click())
                                     .on_hover_cursor(CursorIcon::PointingHand)
-                                    .on_hover_text("Clique para usar este trecho");
+                                    .on_hover_text(t("conflicts.click_to_use"));
                                 if response.clicked() {
                                     if let Some(slot) = file.choices.get_mut(hunk) {
                                         *slot = choice;
@@ -763,11 +774,15 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                         ui.horizontal(|ui| {
                             ui.add_space(2.0);
                             let both = current == Choice::Both;
-                            if widgets::Button::new(if both { "Usando as duas" } else { "Usar as duas" })
-                                .small()
-                                .icon(icons::STACK)
-                                .show(ui)
-                                .clicked()
+                            if widgets::Button::new(if both {
+                                t("conflicts.using_both")
+                            } else {
+                                t("conflicts.use_both")
+                            })
+                            .small()
+                            .icon(icons::STACK)
+                            .show(ui)
+                            .clicked()
                             {
                                 if let Some(slot) = file.choices.get_mut(hunk) {
                                     *slot = Choice::Both;
@@ -786,9 +801,13 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Resultado").font(theme::medium(13.5)).color(palette.text));
         ui.label(
-            RichText::new("pode editar antes de salvar")
+            RichText::new(t("conflicts.result"))
+                .font(theme::medium(13.5))
+                .color(palette.text),
+        );
+        ui.label(
+            RichText::new(t("conflicts.result_hint"))
                 .font(theme::regular(12.0))
                 .color(palette.text_tertiary),
         );
@@ -797,15 +816,15 @@ fn text_detail(ui: &mut Ui, file: &mut ConflictFile, decision: &mut Option<Optio
                 .result
                 .lines()
                 .any(|l| l.starts_with("<<<<<<<") || l.starts_with(">>>>>>>"));
-            if widgets::Button::primary("Salvar resolução")
+            if widgets::Button::primary(t("conflicts.save_resolution"))
                 .icon(icons::CHECK)
                 .small()
                 .enabled(!unresolved)
                 .show(ui)
                 .on_hover_text(if unresolved {
-                    "Decida todos os trechos primeiro"
+                    t("conflicts.decide_all_first")
                 } else {
-                    "Grava o arquivo e marca como resolvido"
+                    t("conflicts.save_resolution_tooltip")
                 })
                 .clicked()
             {

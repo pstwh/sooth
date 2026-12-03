@@ -5,6 +5,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::{App, Home};
+use crate::i18n::{t, tf, tn};
 use crate::services::connections::{self, AGENTS, Agent};
 use crate::services::terminal::{Colors, TerminalSession};
 use crate::views::terminal::{self, TerminalView};
@@ -79,7 +80,7 @@ pub fn start(app: &mut App, ui: &Ui, rect: Rect) {
             app.assistant.focus_next = true;
             app.assistant.started_at = Some(std::time::Instant::now());
         }
-        Err(e) => app.assistant.error = Some(format!("não foi possível abrir o assistente: {e}")),
+        Err(e) => app.assistant.error = Some(tf("assistant.open_failed", &[("error", &e)])),
     }
 }
 
@@ -111,8 +112,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         widgets::empty_state(
             ui,
             icons::SPARKLE,
-            "Abra um cofre",
-            "O assistente trabalha dentro de um cofre.",
+            t("assistant.no_vault_title"),
+            t("assistant.no_vault_body"),
         );
         return;
     }
@@ -169,7 +170,7 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
                     color,
                 );
                 ui.label(
-                    RichText::new(agent.name)
+                    RichText::new(agent.label())
                         .font(theme::semibold(14.0))
                         .color(palette.text),
                 );
@@ -181,9 +182,9 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
             }
             let title = app.assistant.session.as_ref().map(|s| s.title()).unwrap_or_default();
             let subtitle = if !alive {
-                "encerrado".to_string()
+                t("assistant.status_ended").to_string()
             } else if title.is_empty() {
-                "pronto".to_string()
+                t("assistant.status_ready").to_string()
             } else {
                 title
             };
@@ -197,35 +198,32 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if widgets::icon_button(ui, icons::ARROWS_LEFT_RIGHT, "Trocar de assistente").clicked() {
+                if widgets::icon_button(ui, icons::ARROWS_LEFT_RIGHT, t("assistant.switch")).clicked() {
                     switch = true;
                 }
-                if widgets::icon_button(ui, icons::ARROW_CLOCKWISE, "Nova conversa").clicked() {
+                if widgets::icon_button(ui, icons::ARROW_CLOCKWISE, t("assistant.new_conversation")).clicked() {
                     restart = true;
                 }
                 let has_note = app.tabs.get(app.active).and_then(|t| t.path()).is_some();
                 if has_note
-                    && widgets::Button::new("Citar nota aberta")
+                    && widgets::Button::new(t("assistant.mention_note"))
                         .icon(icons::AT)
                         .small()
                         .show(ui)
-                        .on_hover_text("Coloca a nota aberta na conversa")
+                        .on_hover_text(t("assistant.mention_note_tooltip"))
                         .clicked()
                 {
                     mention = true;
                 }
                 let (label, fg, bg) = if changed {
                     (
-                        "Conexões mudaram · reiniciar".to_string(),
+                        t("assistant.connections_changed").to_string(),
                         palette.orange,
                         palette.orange_soft,
                     )
                 } else {
                     (
-                        format!(
-                            "{server_count} {}",
-                            if server_count == 1 { "conexão" } else { "conexões" }
-                        ),
+                        tn("assistant.connection_count", server_count as u64, &[]),
                         palette.text_secondary,
                         palette.fill,
                     )
@@ -279,12 +277,12 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(card.shrink2(vec2(16.0, 0.0))), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(
-                    RichText::new("A conversa terminou.")
+                    RichText::new(t("assistant.conversation_ended"))
                         .font(theme::medium(13.0))
                         .color(palette.text),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::Button::primary("Começar de novo")
+                    if widgets::Button::primary(t("assistant.start_again"))
                         .icon(icons::PLAY)
                         .small()
                         .show(ui)
@@ -301,7 +299,7 @@ fn session_view(app: &mut App, ui: &mut Ui, area: Rect) {
         ui.painter(),
         hint.left_center(),
         Align2::LEFT_CENTER,
-        "Ctrl+C copia o texto selecionado ou interrompe · Shift+Enter quebra a linha · arraste arquivos para citá-los",
+        t("assistant.terminal_hint"),
         theme::regular(11.0),
         palette.text_tertiary,
         hint.width() - 8.0,
@@ -369,7 +367,7 @@ fn picker(app: &mut App, ui: &mut Ui) {
                     ui.set_width(width);
                     ui.add_space(28.0);
                     ui.label(
-                        RichText::new("Seu assistente")
+                        RichText::new(t("assistant.picker_title"))
                             .font(theme::bold(26.0))
                             .extra_letter_spacing(-0.6)
                             .color(palette.text),
@@ -377,11 +375,9 @@ fn picker(app: &mut App, ui: &mut Ui) {
                     ui.add_space(4.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "Escolha a IA que vai conversar com você. Ela já começa conectada às suas notas, às gravações e transcrições e a tudo que você ligar em Conexões.",
-                            )
-                            .font(theme::regular(13.5))
-                            .color(palette.text_secondary),
+                            RichText::new(t("assistant.picker_subtitle"))
+                                .font(theme::regular(13.5))
+                                .color(palette.text_secondary),
                         )
                         .wrap(),
                     );
@@ -400,7 +396,7 @@ fn picker(app: &mut App, ui: &mut Ui) {
                     if let Some(agent) = chosen {
                         if agent.id == "custom" {
                             ui.label(
-                                RichText::new("Comando")
+                                RichText::new(t("assistant.command"))
                                     .font(theme::medium(12.5))
                                     .color(palette.text_secondary),
                             );
@@ -409,7 +405,7 @@ fn picker(app: &mut App, ui: &mut Ui) {
                                 ui,
                                 "assistant-command",
                                 &mut app.settings.assistant_command,
-                                "ex.: gemini, opencode, aider",
+                                t("assistant.command_hint"),
                                 width,
                             );
                             ui.add_space(10.0);
@@ -427,7 +423,7 @@ fn picker(app: &mut App, ui: &mut Ui) {
                             connections::agent_installed(a)
                                 && (a.id != "custom" || !app.settings.assistant_command.trim().is_empty())
                         });
-                        if widgets::Button::primary("Começar")
+                        if widgets::Button::primary(t("assistant.start"))
                             .icon(icons::PLAY)
                             .enabled(ready)
                             .min_width(120.0)
@@ -436,7 +432,11 @@ fn picker(app: &mut App, ui: &mut Ui) {
                         {
                             begin = true;
                         }
-                        if app.assistant.session.is_some() && widgets::Button::new("Voltar à conversa").show(ui).clicked() {
+                        if app.assistant.session.is_some()
+                            && widgets::Button::new(t("assistant.back_to_conversation"))
+                                .show(ui)
+                                .clicked()
+                        {
                             cancel = true;
                         }
                     });
@@ -491,12 +491,12 @@ fn agent_card(ui: &mut Ui, agent: &Agent, selected: bool, width: f32) -> bool {
     ui.painter().text(
         pos2(rect.min.x + 16.0, rect.min.y + 64.0),
         Align2::LEFT_TOP,
-        agent.name,
+        agent.label(),
         theme::semibold(15.0),
         palette.text,
     );
     let description = ui.painter().layout(
-        agent.description.to_string(),
+        agent.description().to_string(),
         theme::regular(12.0),
         palette.text_secondary,
         width - 32.0,
@@ -508,9 +508,9 @@ fn agent_card(ui: &mut Ui, agent: &Agent, selected: bool, width: f32) -> bool {
     );
     let installed = connections::agent_installed(agent);
     if !installed {
-        let galley = ui
-            .painter()
-            .layout_no_wrap("não instalado".into(), theme::medium(10.5), palette.orange);
+        let galley =
+            ui.painter()
+                .layout_no_wrap(t("assistant.not_installed").into(), theme::medium(10.5), palette.orange);
         let chip = Rect::from_min_size(
             pos2(rect.max.x - galley.size().x - 26.0, rect.max.y - 28.0),
             galley.size() + vec2(12.0, 6.0),
@@ -526,13 +526,13 @@ fn install_hint(ui: &mut Ui, agent: &Agent) {
     widgets::group(ui, |ui| {
         ui.add_space(10.0);
         ui.label(
-            RichText::new(format!("O {} ainda não está instalado neste computador.", agent.name))
+            RichText::new(tf("assistant.install_title", &[("agent", &agent.label())]))
                 .font(theme::medium(13.0))
                 .color(palette.text),
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Para instalar, rode este comando no terminal (precisa do Node.js) e depois volte aqui:")
+            RichText::new(t("assistant.install_body"))
                 .font(theme::regular(12.5))
                 .color(palette.text_secondary),
         );
@@ -545,7 +545,7 @@ fn install_hint(ui: &mut Ui, agent: &Agent) {
                 .show(ui, |ui| {
                     ui.label(RichText::new(agent.install).font(theme::mono(12.5)).color(palette.text));
                 });
-            if widgets::icon_button(ui, icons::COPY, "Copiar").clicked() {
+            if widgets::icon_button(ui, icons::COPY, t("assistant.copy")).clicked() {
                 ui.ctx().copy_text(agent.install.to_string());
             }
         });
@@ -560,7 +560,7 @@ fn connected_sources(app: &mut App, ui: &mut Ui) {
     };
     let servers = connections::active_servers(&vault.root, &app.settings.mcp_servers);
     ui.label(
-        RichText::new("Já conectado a")
+        RichText::new(t("assistant.connected_to"))
             .font(theme::medium(12.5))
             .color(palette.text_secondary),
     );
@@ -570,16 +570,28 @@ fn connected_sources(app: &mut App, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for server in &servers {
             let label = if server.name == connections::BUILTIN_NAME {
-                "Suas notas e gravações".to_string()
+                t("assistant.builtin_source").to_string()
             } else {
                 server.name.clone()
             };
             widgets::chip(ui, &label, palette.text, palette.fill);
         }
         for server in connections::exposed(&app.settings.mcp_servers) {
-            widgets::chip(ui, &format!("{} · pelo sooth", server.name), palette.text, palette.fill);
+            widgets::chip(
+                ui,
+                &tf("assistant.via_sooth", &[("name", &server.name)]),
+                palette.text,
+                palette.fill,
+            );
         }
-        if connection_chip(ui, "Gerenciar conexões", palette.accent, palette.accent_soft).clicked() {
+        if connection_chip(
+            ui,
+            t("assistant.manage_connections"),
+            palette.accent,
+            palette.accent_soft,
+        )
+        .clicked()
+        {
             open = true;
         }
     });

@@ -13,6 +13,7 @@ use sooth_api::{FileView, Host, icons, theme, widgets};
 
 use crate::config::Config;
 use crate::document::{Document, Format};
+use crate::i18n::{t, tf};
 use crate::images::{ImageStore, Resolver};
 use crate::render::{self, Camera, Context as RenderContext};
 use crate::scene::{Element, Random, Style, new_element, rotate};
@@ -53,19 +54,66 @@ impl Tool {
     }
 }
 
-const TOOLS: [(Tool, &str, &str, &str); 11] = [
-    (Tool::Hand, icons::HAND, "Mover a tela", "H"),
-    (Tool::Selection, icons::CURSOR, "Seleção", "V ou 1"),
-    (Tool::Rectangle, icons::RECTANGLE, "Retângulo", "R ou 2"),
-    (Tool::Diamond, icons::DIAMOND, "Losango", "D ou 3"),
-    (Tool::Ellipse, icons::CIRCLE, "Elipse", "O ou 4"),
-    (Tool::Arrow, icons::ARROW_UP_RIGHT, "Seta", "A ou 5"),
-    (Tool::Line, icons::LINE_SEGMENT, "Linha", "L ou 6"),
-    (Tool::Freedraw, icons::SCRIBBLE, "Desenho livre", "P ou 7"),
-    (Tool::Text, icons::TEXT_T, "Texto", "T ou 8"),
-    (Tool::Image, icons::IMAGE, "Inserir imagem", "9"),
-    (Tool::Eraser, icons::ERASER, "Borracha", "E ou 0"),
-];
+fn tools() -> [(Tool, &'static str, &'static str, &'static str); 11] {
+    [
+        (Tool::Hand, icons::HAND, t("excalidraw.editor.tool_hand"), "H"),
+        (
+            Tool::Selection,
+            icons::CURSOR,
+            t("excalidraw.editor.tool_selection"),
+            t("excalidraw.editor.shortcut_selection"),
+        ),
+        (
+            Tool::Rectangle,
+            icons::RECTANGLE,
+            t("excalidraw.editor.tool_rectangle"),
+            t("excalidraw.editor.shortcut_rectangle"),
+        ),
+        (
+            Tool::Diamond,
+            icons::DIAMOND,
+            t("excalidraw.editor.tool_diamond"),
+            t("excalidraw.editor.shortcut_diamond"),
+        ),
+        (
+            Tool::Ellipse,
+            icons::CIRCLE,
+            t("excalidraw.editor.tool_ellipse"),
+            t("excalidraw.editor.shortcut_ellipse"),
+        ),
+        (
+            Tool::Arrow,
+            icons::ARROW_UP_RIGHT,
+            t("excalidraw.editor.tool_arrow"),
+            t("excalidraw.editor.shortcut_arrow"),
+        ),
+        (
+            Tool::Line,
+            icons::LINE_SEGMENT,
+            t("excalidraw.editor.tool_line"),
+            t("excalidraw.editor.shortcut_line"),
+        ),
+        (
+            Tool::Freedraw,
+            icons::SCRIBBLE,
+            t("excalidraw.editor.tool_freedraw"),
+            t("excalidraw.editor.shortcut_freedraw"),
+        ),
+        (
+            Tool::Text,
+            icons::TEXT_T,
+            t("excalidraw.editor.tool_text"),
+            t("excalidraw.editor.shortcut_text"),
+        ),
+        (Tool::Image, icons::IMAGE, t("excalidraw.editor.tool_image"), "9"),
+        (
+            Tool::Eraser,
+            icons::ERASER,
+            t("excalidraw.editor.tool_eraser"),
+            t("excalidraw.editor.shortcut_eraser"),
+        ),
+    ]
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Handle {
@@ -278,7 +326,7 @@ pub fn spawn_load(absolute: PathBuf, format: Format) -> Receiver<Result<Document
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let result = std::fs::read_to_string(&absolute)
-            .map_err(|e| format!("Não foi possível ler o arquivo: {e}"))
+            .map_err(|e| tf("excalidraw.editor.read_file_failed", &[("error", &e)]))
             .and_then(|content| Document::parse(&content, format));
         let _ = tx.send(result);
     });
@@ -787,7 +835,7 @@ impl Editor {
             Ok(Err(err)) => self.load = LoadState::Failed(err),
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.load = LoadState::Failed("Falha ao carregar o desenho".into());
+                self.load = LoadState::Failed(t("excalidraw.editor.load_failed").into());
             }
         }
     }
@@ -1717,14 +1765,17 @@ impl Editor {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new("Sugestão do assistente")
+                                    RichText::new(t("excalidraw.editor.assistant_suggestion"))
                                         .font(theme::semibold(13.0))
                                         .color(palette.text),
                                 )
                                 .truncate(),
                             );
                             let detail = if view.stale {
-                                format!("{} · o desenho mudou depois da sugestão", view.description())
+                                tf(
+                                    "excalidraw.editor.stale_suggestion",
+                                    &[("changes", &view.description())],
+                                )
                             } else {
                                 view.description()
                             };
@@ -1742,7 +1793,7 @@ impl Editor {
                         });
                     },
                     |ui| {
-                        if widgets::Button::primary("Aprovar")
+                        if widgets::Button::primary(t("excalidraw.editor.approve"))
                             .icon(icons::CHECK)
                             .small()
                             .show(ui)
@@ -1750,7 +1801,7 @@ impl Editor {
                         {
                             approve = true;
                         }
-                        if widgets::Button::new("Reprovar")
+                        if widgets::Button::new(t("excalidraw.editor.reject"))
                             .icon(icons::X)
                             .small()
                             .show(ui)
@@ -1759,14 +1810,15 @@ impl Editor {
                             reject = true;
                         }
                         let (icon, tip) = if self.proposal_hidden {
-                            (icons::EYE, "Mostrar prévia")
+                            (icons::EYE, t("excalidraw.editor.show_preview"))
                         } else {
-                            (icons::EYE_SLASH, "Esconder prévia")
+                            (icons::EYE_SLASH, t("excalidraw.editor.hide_preview"))
                         };
                         if widgets::icon_button(ui, icon, tip).clicked() {
                             toggle = true;
                         }
-                        if widgets::icon_button(ui, icons::CORNERS_OUT, "Ir até as mudanças").clicked() {
+                        if widgets::icon_button(ui, icons::CORNERS_OUT, t("excalidraw.editor.go_to_changes")).clicked()
+                        {
                             focus = true;
                         }
                     },
@@ -1914,17 +1966,17 @@ impl Editor {
         let [width, height] = image.size;
         let pixels: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
         let Some(buffer) = image::RgbaImage::from_raw(width as u32, height as u32, pixels) else {
-            host.error("Imagem inválida na área de transferência");
+            host.error(t("excalidraw.editor.invalid_clipboard_image"));
             return;
         };
         let mut bytes = Vec::new();
         if let Err(err) = buffer.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png) {
-            host.error(&format!("Não foi possível converter a imagem: {err}"));
+            host.error(&tf("excalidraw.editor.convert_image_failed", &[("error", &err)]));
             return;
         }
         let target = host.attachment_path(&pasted_image_name(chrono::Local::now()), &self.path);
         if let Err(err) = host.write(&target, &bytes) {
-            host.error(&format!("Não foi possível salvar a imagem: {err}"));
+            host.error(&tf("excalidraw.editor.save_image_failed", &[("error", &err)]));
             return;
         }
         self.insert_image(&target, host);
@@ -1941,12 +1993,12 @@ impl Editor {
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| pasted_image_name(chrono::Local::now()));
                     let Ok(bytes) = std::fs::read(file) else {
-                        host.error(&format!("Não foi possível ler {}", file.display()));
+                        host.error(&tf("excalidraw.editor.read_path_failed", &[("path", &file.display())]));
                         continue;
                     };
                     let target = host.attachment_path(&name, &self.path);
                     if let Err(err) = host.write(&target, &bytes) {
-                        host.error(&format!("Não foi possível salvar a imagem: {err}"));
+                        host.error(&tf("excalidraw.editor.save_image_failed", &[("error", &err)]));
                         continue;
                     }
                     target
@@ -1971,7 +2023,7 @@ impl Editor {
             }
             Format::Json => {
                 let Ok(bytes) = host.read(file) else {
-                    host.error("Não foi possível ler a imagem");
+                    host.error(t("excalidraw.editor.read_image_failed"));
                     return;
                 };
                 let mime = mime_for(file);
@@ -3063,7 +3115,7 @@ impl Editor {
             ui.set_max_width(260.0);
             if !has_selection {
                 ui.label(
-                    egui::RichText::new("Clique com o botão direito em um elemento")
+                    egui::RichText::new(t("excalidraw.editor.right_click_hint"))
                         .font(theme::regular(12.0))
                         .color(theme::Palette::of(ui.ctx()).text_secondary),
                 );
@@ -3072,14 +3124,22 @@ impl Editor {
             let items = [
                 (
                     icons::ARROW_LINE_UP,
-                    "Trazer para frente · Ctrl+Shift+]",
+                    t("excalidraw.editor.menu_bring_to_front"),
                     MenuAction::Order(true, false),
                 ),
-                (icons::ARROW_UP, "Avançar · Ctrl+]", MenuAction::Order(true, true)),
-                (icons::ARROW_DOWN, "Recuar · Ctrl+[", MenuAction::Order(false, true)),
+                (
+                    icons::ARROW_UP,
+                    t("excalidraw.editor.menu_bring_forward"),
+                    MenuAction::Order(true, true),
+                ),
+                (
+                    icons::ARROW_DOWN,
+                    t("excalidraw.editor.menu_send_backward"),
+                    MenuAction::Order(false, true),
+                ),
                 (
                     icons::ARROW_LINE_DOWN,
-                    "Enviar para trás · Ctrl+Shift+[",
+                    t("excalidraw.editor.menu_send_to_back"),
                     MenuAction::Order(false, false),
                 ),
             ];
@@ -3089,18 +3149,18 @@ impl Editor {
                 }
             }
             ui.separator();
-            if widgets::menu_item(ui, icons::COPY, "Duplicar · Ctrl+D", false) {
+            if widgets::menu_item(ui, icons::COPY, t("excalidraw.editor.menu_duplicate"), false) {
                 action = Some(MenuAction::Duplicate);
             }
             let (lock_icon, lock_label) = if locked {
-                (icons::LOCK_OPEN, "Desbloquear")
+                (icons::LOCK_OPEN, t("excalidraw.editor.unlock"))
             } else {
-                (icons::LOCK, "Bloquear")
+                (icons::LOCK, t("excalidraw.editor.lock"))
             };
             if widgets::menu_item(ui, lock_icon, lock_label, false) {
                 action = Some(MenuAction::Lock(!locked));
             }
-            if widgets::menu_item(ui, icons::TRASH, "Excluir · Delete", true) {
+            if widgets::menu_item(ui, icons::TRASH, t("excalidraw.editor.menu_delete"), true) {
                 action = Some(MenuAction::Delete);
             }
         });
@@ -3115,7 +3175,7 @@ impl Editor {
 
     fn toolbar(&mut self, ui: &mut Ui, area: Rect, host: &mut dyn Host) {
         let palette = theme::Palette::of(ui.ctx());
-        let width = TOOLS.len() as f32 * 34.0 + 16.0 + 108.0;
+        let width = tools().len() as f32 * 34.0 + 16.0 + 108.0;
         let shown = Rect::from_center_size(pos2(area.center().x, area.top() + 30.0), vec2(width, 44.0));
         let hover = ui.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p));
         let near_top =
@@ -3146,7 +3206,7 @@ impl Editor {
             .inner_margin(Margin::symmetric(8, 6));
         frame.show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            for (tool, icon, label, shortcut) in TOOLS {
+            for (tool, icon, label, shortcut) in tools() {
                 let selected = self.tool == tool;
                 let (rect, response) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
                 if selected {
@@ -3178,14 +3238,14 @@ impl Editor {
                 .vline(sep.center().x, sep.y_range(), Stroke::new(1.0, palette.separator));
             let dark = self.document.scene.is_dark();
             let theme_icon = if dark { icons::SUN } else { icons::MOON };
-            if widgets::icon_button_ex(ui, theme_icon, "Alternar tema do desenho", 30.0, None).clicked() {
+            if widgets::icon_button_ex(ui, theme_icon, t("excalidraw.editor.toggle_theme"), 30.0, None).clicked() {
                 self.document.scene.set_dark(!dark);
                 self.changed();
             }
             let (icon, tip, color) = if self.dirty {
-                (icons::FLOPPY_DISK, "Salvar agora (Ctrl+S)", palette.orange)
+                (icons::FLOPPY_DISK, t("excalidraw.editor.save_now"), palette.orange)
             } else {
-                (icons::CHECK_CIRCLE, "Salvo", palette.green)
+                (icons::CHECK_CIRCLE, t("excalidraw.editor.saved"), palette.green)
             };
             if widgets::icon_button_ex(ui, icon, tip, 30.0, Some(color)).clicked()
                 && let Err(err) = self.save(host)
@@ -3194,12 +3254,9 @@ impl Editor {
             }
             let pinned = self.toolbar_pinned;
             let (pin_tip, pin_color) = if pinned {
-                (
-                    "Soltar a barra (ela some e aparece ao passar o mouse no topo)",
-                    Some(palette.accent),
-                )
+                (t("excalidraw.editor.unpin_toolbar"), Some(palette.accent))
             } else {
-                ("Fixar a barra", None)
+                (t("excalidraw.editor.pin_toolbar"), None)
             };
             if widgets::icon_button_ex(ui, icons::PUSH_PIN, pin_tip, 30.0, pin_color).clicked() {
                 self.toolbar_pinned = !pinned;
@@ -3320,7 +3377,7 @@ impl Editor {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     if !only_images {
-                        widgets::section_title(ui, "Traço");
+                        widgets::section_title(ui, t("excalidraw.editor.stroke"));
                         ui.horizontal_wrapped(|ui| {
                             for color in [
                                 "#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#6741d9", "#868e96",
@@ -3332,7 +3389,7 @@ impl Editor {
                         });
                     }
                     if has_shape {
-                        widgets::section_title(ui, "Fundo");
+                        widgets::section_title(ui, t("excalidraw.editor.background"));
                         ui.horizontal_wrapped(|ui| {
                             for color in [
                                 "transparent",
@@ -3348,11 +3405,13 @@ impl Editor {
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Preenchimento");
+                        widgets::section_title(ui, t("excalidraw.editor.fill"));
                         ui.horizontal(|ui| {
-                            for (value, label) in
-                                [("hachure", "Hachura"), ("cross-hatch", "Cruzado"), ("solid", "Sólido")]
-                            {
+                            for (value, label) in [
+                                ("hachure", t("excalidraw.editor.fill_hachure")),
+                                ("cross-hatch", t("excalidraw.editor.fill_cross_hatch")),
+                                ("solid", t("excalidraw.editor.fill_solid")),
+                            ] {
                                 if icon_choice(ui, Glyph::Fill(value), current_fill == value, label) {
                                     changes.push(Change::Fill(value.into()));
                                 }
@@ -3360,30 +3419,36 @@ impl Editor {
                         });
                     }
                     if !only_images && !(kinds.len() == 1 && kinds.contains("text")) {
-                        widgets::section_title(ui, "Espessura");
+                        widgets::section_title(ui, t("excalidraw.editor.stroke_width"));
                         ui.horizontal(|ui| {
-                            for (value, label) in [(1.0, "Fina"), (2.0, "Média"), (4.0, "Grossa")] {
+                            for (value, label) in [
+                                (1.0, t("excalidraw.editor.width_thin")),
+                                (2.0, t("excalidraw.editor.width_medium")),
+                                (4.0, t("excalidraw.editor.width_bold")),
+                            ] {
                                 if icon_choice(ui, Glyph::Width(value), current_width == value, label) {
                                     changes.push(Change::Width(value));
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Estilo do traço");
+                        widgets::section_title(ui, t("excalidraw.editor.stroke_style"));
                         ui.horizontal(|ui| {
-                            for (value, label) in
-                                [("solid", "Sólido"), ("dashed", "Tracejado"), ("dotted", "Pontilhado")]
-                            {
+                            for (value, label) in [
+                                ("solid", t("excalidraw.editor.style_solid")),
+                                ("dashed", t("excalidraw.editor.style_dashed")),
+                                ("dotted", t("excalidraw.editor.style_dotted")),
+                            ] {
                                 if icon_choice(ui, Glyph::Style(value), current_stroke_style == value, label) {
                                     changes.push(Change::StrokeStyle(value.into()));
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Traçado");
+                        widgets::section_title(ui, t("excalidraw.editor.sloppiness"));
                         ui.horizontal(|ui| {
                             for (value, label) in [
-                                (0.0, "Arquiteto: traço limpo"),
-                                (1.0, "Artista: traço à mão"),
-                                (2.0, "Cartum: traço bem rabiscado"),
+                                (0.0, t("excalidraw.editor.sloppiness_architect")),
+                                (1.0, t("excalidraw.editor.sloppiness_artist")),
+                                (2.0, t("excalidraw.editor.sloppiness_cartoonist")),
                             ] {
                                 if icon_choice(ui, Glyph::Rough(value), current_roughness == value, label) {
                                     changes.push(Change::Roughness(value));
@@ -3406,12 +3471,12 @@ impl Editor {
                             })
                             .unwrap_or(self.style.arrow_type.as_str())
                             .to_string();
-                        widgets::section_title(ui, "Tipo de seta");
+                        widgets::section_title(ui, t("excalidraw.editor.arrow_type"));
                         ui.horizontal(|ui| {
                             for (value, label) in [
-                                ("sharp", "Reta"),
-                                ("round", "Curva (arraste o meio da seta para curvar)"),
-                                ("elbow", "Cotovelo: contorna em ângulo reto"),
+                                ("sharp", t("excalidraw.editor.arrow_sharp")),
+                                ("round", t("excalidraw.editor.arrow_round")),
+                                ("elbow", t("excalidraw.editor.arrow_elbow")),
                             ] {
                                 if icon_choice(ui, Glyph::ArrowType(value), current_type == value, label) {
                                     changes.push(Change::ArrowType(value.into()));
@@ -3423,25 +3488,25 @@ impl Editor {
                         .iter()
                         .any(|k| matches!(k.as_str(), "rectangle" | "diamond" | "line"))
                     {
-                        widgets::section_title(ui, "Cantos");
+                        widgets::section_title(ui, t("excalidraw.editor.edges"));
                         ui.horizontal(|ui| {
-                            if icon_choice(ui, Glyph::Corner(true), sharp, "Retos") {
+                            if icon_choice(ui, Glyph::Corner(true), sharp, t("excalidraw.editor.edges_sharp")) {
                                 changes.push(Change::Sharp(true));
                             }
-                            if icon_choice(ui, Glyph::Corner(false), !sharp, "Arredondados") {
+                            if icon_choice(ui, Glyph::Corner(false), !sharp, t("excalidraw.editor.edges_round")) {
                                 changes.push(Change::Sharp(false));
                             }
                         });
                     }
                     if has_arrow || (creating && self.tool == Tool::Arrow) {
                         let heads: [(Option<&str>, &str); 5] = [
-                            (None, "Nenhuma"),
-                            (Some("arrow"), "Seta"),
-                            (Some("triangle"), "Triângulo"),
-                            (Some("bar"), "Barra"),
-                            (Some("dot"), "Ponto"),
+                            (None, t("excalidraw.editor.head_none")),
+                            (Some("arrow"), t("excalidraw.editor.head_arrow")),
+                            (Some("triangle"), t("excalidraw.editor.head_triangle")),
+                            (Some("bar"), t("excalidraw.editor.head_bar")),
+                            (Some("dot"), t("excalidraw.editor.head_dot")),
                         ];
-                        widgets::section_title(ui, "Ponta inicial");
+                        widgets::section_title(ui, t("excalidraw.editor.start_head"));
                         ui.horizontal_wrapped(|ui| {
                             for (value, label) in heads {
                                 if icon_choice(ui, Glyph::Head(value, true), current_start.as_deref() == value, label) {
@@ -3449,7 +3514,7 @@ impl Editor {
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Ponta final");
+                        widgets::section_title(ui, t("excalidraw.editor.end_head"));
                         ui.horizontal_wrapped(|ui| {
                             for (value, label) in heads {
                                 if icon_choice(ui, Glyph::Head(value, false), current_end.as_deref() == value, label) {
@@ -3459,9 +3524,13 @@ impl Editor {
                         });
                     }
                     if has_text || (creating && self.tool == Tool::Text) {
-                        widgets::section_title(ui, "Fonte");
+                        widgets::section_title(ui, t("excalidraw.editor.font"));
                         ui.horizontal(|ui| {
-                            for (value, label) in [(5, "Mão livre"), (6, "Normal"), (8, "Código")] {
+                            for (value, label) in [
+                                (5, t("excalidraw.editor.font_hand")),
+                                (6, t("excalidraw.editor.font_normal")),
+                                (8, t("excalidraw.editor.font_code")),
+                            ] {
                                 let selected = match value {
                                     5 => matches!(current_family, 1 | 5),
                                     6 => matches!(current_family, 2 | 6 | 7),
@@ -3472,20 +3541,36 @@ impl Editor {
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Tamanho do texto");
+                        widgets::section_title(ui, t("excalidraw.editor.font_size"));
                         ui.horizontal(|ui| {
                             for (value, label, tooltip) in [
-                                (16.0, "P", "Pequeno"),
-                                (20.0, "M", "Médio"),
-                                (28.0, "G", "Grande"),
-                                (36.0, "XG", "Extra grande"),
+                                (
+                                    16.0,
+                                    t("excalidraw.editor.size_small_short"),
+                                    t("excalidraw.editor.size_small"),
+                                ),
+                                (
+                                    20.0,
+                                    t("excalidraw.editor.size_medium_short"),
+                                    t("excalidraw.editor.size_medium"),
+                                ),
+                                (
+                                    28.0,
+                                    t("excalidraw.editor.size_large_short"),
+                                    t("excalidraw.editor.size_large"),
+                                ),
+                                (
+                                    36.0,
+                                    t("excalidraw.editor.size_extra_large_short"),
+                                    t("excalidraw.editor.size_extra_large"),
+                                ),
                             ] {
                                 if choice_button(ui, label, current_font == value, tooltip) {
                                     changes.push(Change::FontSize(value));
                                 }
                             }
                         });
-                        widgets::section_title(ui, "Alinhamento");
+                        widgets::section_title(ui, t("excalidraw.editor.align"));
                         ui.horizontal(|ui| {
                             for (value, icon) in [
                                 ("left", icons::TEXT_ALIGN_LEFT),
@@ -3493,9 +3578,9 @@ impl Editor {
                                 ("right", icons::TEXT_ALIGN_RIGHT),
                             ] {
                                 let tooltip = match value {
-                                    "left" => "Alinhar à esquerda",
-                                    "center" => "Centralizar",
-                                    _ => "Alinhar à direita",
+                                    "left" => t("excalidraw.editor.align_left"),
+                                    "center" => t("excalidraw.editor.align_center"),
+                                    _ => t("excalidraw.editor.align_right"),
                                 };
                                 if choice_button(ui, icon, current_align == value, tooltip) {
                                     changes.push(Change::Align(value.into()));
@@ -3503,38 +3588,47 @@ impl Editor {
                             }
                         });
                     }
-                    widgets::section_title(ui, "Opacidade");
+                    widgets::section_title(ui, t("excalidraw.editor.opacity"));
                     let slider = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).integer().show_value(true));
                     if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
                         changes.push(Change::Opacity(opacity.round()));
                     }
                     if !selected.is_empty() {
-                        widgets::section_title(ui, "Camadas");
+                        widgets::section_title(ui, t("excalidraw.editor.layers"));
                         ui.horizontal(|ui| {
-                            if choice_button(ui, icons::ARROW_LINE_DOWN, false, "Enviar para trás (Ctrl+Shift+[)") {
+                            if choice_button(ui, icons::ARROW_LINE_DOWN, false, t("excalidraw.editor.send_to_back")) {
                                 changes.push(Change::Order(false, false));
                             }
-                            if choice_button(ui, icons::ARROW_DOWN, false, "Recuar (Ctrl+[)") {
+                            if choice_button(ui, icons::ARROW_DOWN, false, t("excalidraw.editor.send_backward")) {
                                 changes.push(Change::Order(false, true));
                             }
-                            if choice_button(ui, icons::ARROW_UP, false, "Avançar (Ctrl+])") {
+                            if choice_button(ui, icons::ARROW_UP, false, t("excalidraw.editor.bring_forward")) {
                                 changes.push(Change::Order(true, true));
                             }
-                            if choice_button(ui, icons::ARROW_LINE_UP, false, "Trazer para frente (Ctrl+Shift+])") {
+                            if choice_button(ui, icons::ARROW_LINE_UP, false, t("excalidraw.editor.bring_to_front")) {
                                 changes.push(Change::Order(true, false));
                             }
                         });
-                        widgets::section_title(ui, "Ações");
+                        widgets::section_title(ui, t("excalidraw.editor.actions"));
                         ui.horizontal(|ui| {
-                            if choice_button(ui, icons::COPY, false, "Duplicar (Ctrl+D)") {
+                            if choice_button(ui, icons::COPY, false, t("excalidraw.editor.duplicate")) {
                                 changes.push(Change::Duplicate);
                             }
                             let locked = selected.iter().all(|e| e.locked);
                             let lock_icon = if locked { icons::LOCK } else { icons::LOCK_OPEN };
-                            if choice_button(ui, lock_icon, locked, if locked { "Desbloquear" } else { "Bloquear" }) {
+                            if choice_button(
+                                ui,
+                                lock_icon,
+                                locked,
+                                if locked {
+                                    t("excalidraw.editor.unlock")
+                                } else {
+                                    t("excalidraw.editor.lock")
+                                },
+                            ) {
                                 changes.push(Change::Lock(!locked));
                             }
-                            if choice_button(ui, icons::TRASH, false, "Excluir (Delete)") {
+                            if choice_button(ui, icons::TRASH, false, t("excalidraw.editor.delete")) {
                                 changes.push(Change::Delete);
                             }
                         });
@@ -3727,7 +3821,7 @@ impl Editor {
             .inner_margin(Margin::symmetric(6, 4));
         frame.show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_MINUS, "Diminuir zoom (Ctrl+-)").clicked() {
+            if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_MINUS, t("excalidraw.editor.zoom_out")).clicked() {
                 self.zoom_at(1.0 / 1.2, self.viewport.center());
             }
             let label = format!("{:.0}%", self.camera.zoom * 100.0);
@@ -3736,24 +3830,24 @@ impl Editor {
                     egui::Label::new(RichText::new(label).font(theme::mono(12.0)).color(palette.text))
                         .sense(Sense::click()),
                 )
-                .on_hover_text("Voltar para 100% (Ctrl+0)")
+                .on_hover_text(t("excalidraw.editor.zoom_reset"))
                 .clicked()
             {
                 self.zoom_at(1.0 / self.camera.zoom, self.viewport.center());
             }
-            if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_PLUS, "Aumentar zoom (Ctrl++)").clicked() {
+            if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_PLUS, t("excalidraw.editor.zoom_in")).clicked() {
                 self.zoom_at(1.2, self.viewport.center());
             }
-            if widgets::icon_button(ui, icons::CORNERS_OUT, "Ajustar à tela (Shift+1)").clicked() {
+            if widgets::icon_button(ui, icons::CORNERS_OUT, t("excalidraw.editor.zoom_fit")).clicked() {
                 self.fit();
             }
             let (sep, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
             ui.painter()
                 .vline(sep.center().x, sep.y_range(), Stroke::new(1.0, palette.separator));
-            if widgets::icon_button(ui, icons::ARROW_U_UP_LEFT, "Desfazer (Ctrl+Z)").clicked() {
+            if widgets::icon_button(ui, icons::ARROW_U_UP_LEFT, t("excalidraw.editor.undo")).clicked() {
                 self.undo();
             }
-            if widgets::icon_button(ui, icons::ARROW_U_UP_RIGHT, "Refazer (Ctrl+Shift+Z)").clicked() {
+            if widgets::icon_button(ui, icons::ARROW_U_UP_RIGHT, t("excalidraw.editor.redo")).clicked() {
                 self.redo();
             }
         });
@@ -3781,13 +3875,19 @@ impl Editor {
         let modal = egui::Modal::new(Id::unique(("excalidraw-image-picker", &self.path))).show(ui.ctx(), |ui| {
             ui.set_width(460.0);
             ui.label(
-                RichText::new("Inserir imagem do vault")
+                RichText::new(t("excalidraw.editor.insert_image_title"))
                     .font(theme::bold(17.0))
                     .color(palette.text),
             );
             ui.add_space(6.0);
             let picker = self.picker.as_mut().expect("picker");
-            let field = widgets::search_field(ui, "excalidraw-image-search", &mut picker.query, "Buscar imagem", 460.0);
+            let field = widgets::search_field(
+                ui,
+                "excalidraw-image-search",
+                &mut picker.query,
+                t("excalidraw.editor.search_image"),
+                460.0,
+            );
             field.request_focus();
             ui.add_space(6.0);
             let query = picker.query.to_lowercase();
@@ -3802,8 +3902,8 @@ impl Editor {
                     widgets::empty_state(
                         ui,
                         icons::IMAGE,
-                        "Nenhuma imagem encontrada",
-                        "Coloque imagens no vault para inseri-las",
+                        t("excalidraw.editor.no_images"),
+                        t("excalidraw.editor.no_images_hint"),
                     );
                 }
                 for path in matches {
@@ -3814,7 +3914,7 @@ impl Editor {
             });
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::Button::new("Cancelar").show(ui).clicked() {
+                if widgets::Button::new(t("excalidraw.editor.cancel")).show(ui).clicked() {
                     close = true;
                 }
             });
@@ -3850,7 +3950,7 @@ impl FileView for Editor {
                 ui.painter().text(
                     area.center(),
                     Align2::CENTER_CENTER,
-                    "Carregando desenho…",
+                    t("excalidraw.loading"),
                     theme::medium(14.0),
                     palette.text_secondary,
                 );
@@ -3861,9 +3961,9 @@ impl FileView for Editor {
                 let err = err.clone();
                 let mut retry = false;
                 ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                    widgets::empty_state(ui, icons::WARNING, "Não foi possível abrir o desenho", &err);
+                    widgets::empty_state(ui, icons::WARNING, t("excalidraw.editor.open_failed"), &err);
                     ui.vertical_centered(|ui| {
-                        if widgets::Button::new("Tentar novamente").show(ui).clicked() {
+                        if widgets::Button::new(t("excalidraw.editor.retry")).show(ui).clicked() {
                             retry = true;
                         }
                     });
@@ -4050,7 +4150,7 @@ impl FileView for Editor {
         self.style.write_app_state(&mut self.document.scene.app_state);
         let content = self.document.serialize(self.config.compress);
         host.write(&self.path, content.as_bytes())
-            .map_err(|e| format!("Não foi possível salvar o desenho: {e}"))?;
+            .map_err(|e| tf("excalidraw.editor.save_failed", &[("error", &e)]))?;
         self.dirty = false;
         self.error = None;
         self.loaded_modified = host.modified(&self.path);

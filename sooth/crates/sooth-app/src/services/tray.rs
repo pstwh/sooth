@@ -3,6 +3,7 @@ use ksni::menu::StandardItem;
 use ksni::{Icon, MenuItem, Tray};
 
 use super::{AppEvent, Events};
+use crate::i18n::t;
 
 pub struct AppTray {
     events: Events,
@@ -35,7 +36,7 @@ impl Tray for AppTray {
 
     fn title(&self) -> String {
         if self.recording {
-            "sooth · gravando".into()
+            t("tray.recording_title").into()
         } else {
             "sooth".into()
         }
@@ -56,16 +57,16 @@ impl Tray for AppTray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
             StandardItem {
-                label: "Mostrar sooth".into(),
+                label: t("tray.show").into(),
                 activate: Box::new(|tray: &mut Self| tray.events.send(AppEvent::ShowWindow)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
                 label: if self.recording {
-                    "Parar gravação".into()
+                    t("tray.stop_recording").into()
                 } else {
-                    "Iniciar gravação".into()
+                    t("tray.start_recording").into()
                 },
                 activate: Box::new(|tray: &mut Self| tray.events.send(AppEvent::ToggleRecording)),
                 ..Default::default()
@@ -73,7 +74,7 @@ impl Tray for AppTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Sair".into(),
+                label: t("tray.quit").into(),
                 activate: Box::new(|tray: &mut Self| tray.events.send(AppEvent::Quit)),
                 ..Default::default()
             }

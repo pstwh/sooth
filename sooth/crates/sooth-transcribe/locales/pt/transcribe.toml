@@ -1,0 +1,10 @@
+[transcribe]
+unreachable = "servidor de transcrição inacessível em {url}"
+not_ready = "servidor de transcrição ainda não está pronto (HTTP {status})"
+failed = "transcrição falhou (HTTP {status}): {detail}"
+empty = "nenhuma trilha produziu transcrição"
+cancelled = "transcrição cancelada"
+server_exited = "servidor local encerrou ({status}): {log}"
+server_timeout = "servidor local não ficou pronto a tempo"
+llama_missing = "llama-server não encontrado: instale o llama.cpp ou informe o caminho em Ajustes"
+asr_server_missing = "sooth-asr-server não encontrado ao lado do app"

@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
+use crate::i18n::{t, tf};
 use crate::settings::{cache_dir, data_dir};
 
 pub const SOURCE_REPO: &str = "https://github.com/pstwh/sooth";
@@ -76,7 +77,7 @@ pub fn is_stale(entry: &Installed) -> bool {
 pub fn remove(package: &str) -> Result<(), String> {
     let mut list = registry();
     let Some(index) = list.iter().position(|e| e.package == package) else {
-        return Err(format!("{package} não está instalado"));
+        return Err(tf("plugins.install.not_installed", &[("package", &package)]));
     };
     let entry = list.remove(index);
     let file = installed_dir().join(&entry.file);
@@ -97,7 +98,7 @@ pub fn install(sources: Vec<String>, events: Sender<Event>) {
     };
     let result = run(&sources, &log);
     if let Err(err) = &result {
-        log(format!("erro: {err}"));
+        log(tf("plugins.install.error", &[("error", err)]));
     }
     let _ = events.send(Event::Done(result));
 }
@@ -108,9 +109,7 @@ fn run(sources: &[String], log: &dyn Fn(String)) -> Result<Vec<Installed>, Strin
         let (dir, revision, origin) = fetch(source, log)?;
         let packages = find_packages(&dir);
         if packages.is_empty() {
-            return Err(format!(
-                "nenhum plugin do sooth em {origin}: procure um pacote com crate-type cdylib que dependa de sooth-api"
-            ));
+            return Err(tf("plugins.install.no_plugin", &[("origin", &origin)]));
         }
         log(format!(
             "{}: {}",
@@ -140,9 +139,7 @@ fn run(sources: &[String], log: &dyn Fn(String)) -> Result<Vec<Installed>, Strin
     patch_workspace(&sdk)?;
     let cargo = toolchain(log)?;
     let target = cache_dir().join("plugin-build");
-    log(format!(
-        "compilando com {RUSTC} (a primeira vez compila o sooth inteiro e demora alguns minutos)"
-    ));
+    log(tf("plugins.install.building", &[("rustc", &RUSTC)]));
     let mut command = Command::new(&cargo[0]);
     command
         .args(&cargo[1..])
@@ -168,7 +165,7 @@ fn run(sources: &[String], log: &dyn Fn(String)) -> Result<Vec<Installed>, Strin
             );
             let from = built.join(&library);
             if !from.exists() {
-                return Err(format!("a compilação não gerou {library}"));
+                return Err(tf("plugins.install.missing_library", &[("library", &library)]));
             }
             let stem = if package.lib.starts_with("sooth_") {
                 package.lib.clone()
@@ -179,7 +176,7 @@ fn run(sources: &[String], log: &dyn Fn(String)) -> Result<Vec<Installed>, Strin
             let temp = dir.join(format!(".{file}.new"));
             std::fs::copy(&from, &temp).map_err(|e| e.to_string())?;
             std::fs::rename(&temp, dir.join(&file)).map_err(|e| e.to_string())?;
-            log(format!("instalado {file}"));
+            log(tf("plugins.install.installed", &[("file", &file)]));
             let entry = Installed {
                 package: package.name.clone(),
                 source: origin.clone(),
@@ -260,7 +257,7 @@ fn git_revision(dir: &Path) -> Option<String> {
 fn fetch(source: &str, log: &dyn Fn(String)) -> Result<(PathBuf, Option<String>, String), String> {
     let source = source.trim();
     if source.is_empty() {
-        return Err("informe um repositório ou uma pasta".into());
+        return Err(t("plugins.install.empty_source").into());
     }
     let local = expand_home(source);
     if local.is_dir() {
@@ -269,7 +266,7 @@ fn fetch(source: &str, log: &dyn Fn(String)) -> Result<(PathBuf, Option<String>,
         return Ok((dir.clone(), revision, dir.display().to_string()));
     }
     let Some(url) = normalize_url(source) else {
-        return Err(format!("{source} não é uma pasta nem um repositório git"));
+        return Err(tf("plugins.install.bad_source", &[("source", &source)]));
     };
     let dir = data_dir().join("plugins").join("sources").join(slug(&url));
     if dir.exists() {
@@ -278,13 +275,13 @@ fn fetch(source: &str, log: &dyn Fn(String)) -> Result<(PathBuf, Option<String>,
     if let Some(parent) = dir.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    log(format!("baixando {url}"));
+    log(tf("plugins.install.downloading", &[("url", &url)]));
     let mut command = Command::new("git");
     command
         .args(["clone", "--depth", "1", &url])
         .arg(&dir)
         .env("GIT_TERMINAL_PROMPT", "0");
-    stream(&mut command, log).map_err(|err| format!("git clone falhou: {err}"))?;
+    stream(&mut command, log).map_err(|err| tf("plugins.install.clone_failed", &[("error", &err)]))?;
     let revision = git_revision(&dir);
     Ok((dir, revision, url))
 }
@@ -380,7 +377,7 @@ fn extract_tar(archive: &Path, into: &Path) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err("tar falhou".into())
+        Err(t("plugins.install.tar_failed").into())
     }
 }
 
@@ -390,7 +387,7 @@ fn prepare_sdk(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     if bundled_source().is_none() && repo.join(".git").exists() && repo.join("Cargo.lock").exists() {
         let sdk = base.join("dev");
         std::fs::create_dir_all(&sdk).map_err(|e| e.to_string())?;
-        log(format!("usando o código do sooth em {}", repo.display()));
+        log(tf("plugins.install.using_repo", &[("path", &repo.display())]));
         sync_working_tree(&repo, &sdk)?;
         return Ok(sdk);
     }
@@ -404,10 +401,10 @@ fn prepare_sdk(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     }
     std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
     let extracted = if let Some(archive) = bundled_source() {
-        log(format!("usando o código do sooth {VERSION} que veio com o app"));
+        log(tf("plugins.install.using_bundled", &[("version", &VERSION)]));
         extract_tar(&archive, &temp)
     } else {
-        log(format!("baixando o código do sooth {VERSION}"));
+        log(tf("plugins.install.downloading_source", &[("version", &VERSION)]));
         std::fs::remove_dir_all(&temp).map_err(|e| e.to_string())?;
         let mut command = Command::new("git");
         command
@@ -418,11 +415,11 @@ fn prepare_sdk(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     };
     if let Err(err) = extracted {
         let _ = std::fs::remove_dir_all(&temp);
-        return Err(format!("não foi possível obter o código do sooth: {err}"));
+        return Err(tf("plugins.install.source_failed", &[("error", &err)]));
     }
     if !temp.join("Cargo.lock").exists() {
         let _ = std::fs::remove_dir_all(&temp);
-        return Err("o código do sooth obtido não tem Cargo.lock".into());
+        return Err(t("plugins.install.source_without_lock").into());
     }
     std::fs::copy(temp.join("Cargo.toml"), temp.join(SOURCE_MANIFEST)).map_err(|e| e.to_string())?;
     std::fs::rename(&temp, &sdk).map_err(|e| e.to_string())?;
@@ -592,7 +589,7 @@ fn manifests_under(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn localize_manifest(path: &Path, crates: &[(String, PathBuf)]) -> Result<(), String> {
-    let mut doc = manifest(path).ok_or_else(|| format!("{} inválido", path.display()))?;
+    let mut doc = manifest(path).ok_or_else(|| tf("plugins.install.invalid_manifest", &[("path", &path.display())]))?;
     let member = path.parent().unwrap_or(path).to_path_buf();
     doc.remove("workspace");
     doc.remove("profile");
@@ -629,13 +626,13 @@ fn add_member(sdk: &Path, package: &Package) -> Result<(), String> {
 
 fn patch_workspace(sdk: &Path) -> Result<(), String> {
     let path = sdk.join("Cargo.toml");
-    let mut doc = manifest(&sdk.join(SOURCE_MANIFEST)).ok_or("Cargo.toml do sooth inválido")?;
+    let mut doc = manifest(&sdk.join(SOURCE_MANIFEST)).ok_or(t("plugins.install.invalid_workspace"))?;
     let glob = format!("{INSTALLED_MEMBERS}/*");
     let members = doc
         .get_mut("workspace")
         .and_then(|w| w.get_mut("members"))
         .and_then(Item::as_array_mut)
-        .ok_or("o Cargo.toml do sooth não tem workspace.members")?;
+        .ok_or(t("plugins.install.no_members"))?;
     if !members.iter().any(|m| m.as_str() == Some(glob.as_str())) {
         members.push(glob.as_str());
     }
@@ -665,23 +662,24 @@ fn toolchain(log: &dyn Fn(String)) -> Result<Vec<String>, String> {
     if command_text("rustc", &["-V"]).as_deref() == Some(RUSTC) {
         return Ok(vec!["cargo".into()]);
     }
-    let version = version_of(RUSTC).ok_or("versão do rustc desconhecida")?;
+    let version = version_of(RUSTC).ok_or(t("plugins.install.unknown_rustc"))?;
     if command_text("rustup", &["--version"]).is_none() {
-        return Err(format!(
-            "o sooth foi compilado com {RUSTC}; instale essa versão do Rust (via rustup) para compilar plugins"
-        ));
+        return Err(tf("plugins.install.needs_rustup", &[("rustc", &RUSTC)]));
     }
     if command_text("rustup", &["run", &version, "rustc", "-V"]).as_deref() != Some(RUSTC) {
-        log(format!("instalando o Rust {version} com rustup"));
+        log(tf("plugins.install.installing_rust", &[("version", &version)]));
         let mut command = Command::new("rustup");
         command.args(["toolchain", "install", &version, "--profile", "minimal"]);
         stream(&mut command, log)?;
     }
     match command_text("rustup", &["run", &version, "rustc", "-V"]) {
         Some(found) if found == RUSTC => Ok(vec!["rustup".into(), "run".into(), version, "cargo".into()]),
-        found => Err(format!(
-            "o sooth foi compilado com {RUSTC}, mas o rustup tem {}",
-            found.unwrap_or_else(|| "nenhum".into())
+        found => Err(tf(
+            "plugins.install.rustup_mismatch",
+            &[
+                ("rustc", &RUSTC),
+                ("found", &found.unwrap_or_else(|| t("plugins.install.none").into())),
+            ],
         )),
     }
 }
@@ -731,7 +729,7 @@ fn stream(command: &mut Command, log: &dyn Fn(String)) -> Result<(), String> {
         .rev()
         .find(|l| l.starts_with("error"))
         .cloned()
-        .unwrap_or_else(|| format!("terminou com {status}"));
+        .unwrap_or_else(|| tf("plugins.install.exited", &[("status", &status)]));
     Err(reason)
 }
 

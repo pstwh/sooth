@@ -1,0 +1,3 @@
+[terminal]
+scrolled_up.one = "↑ {count} linha acima · role para baixo para voltar"
+scrolled_up.other = "↑ {count} linhas acima · role para baixo para voltar"

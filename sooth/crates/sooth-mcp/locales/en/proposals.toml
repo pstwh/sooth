@@ -1,0 +1,7 @@
+[proposal]
+create_note = "create note"
+append_to_note = "append text"
+edit_note = "edit passage"
+set_properties = "change properties"
+edit_drawing = "edit drawing"
+edit = "edit"

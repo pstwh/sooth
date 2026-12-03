@@ -5,6 +5,8 @@ use chrono::{DateTime, Local};
 use rusqlite::{Connection, OpenFlags};
 use sooth_recordings::{Frame, Marker, Session};
 
+use crate::i18n::tf;
+
 pub const SOURCE_PREFIX: &str = "legacy:";
 
 #[derive(Clone, Debug, Default)]
@@ -103,7 +105,7 @@ pub fn candidates() -> Vec<PathBuf> {
 
 fn snapshot(db: &Path) -> Result<(PathBuf, Connection), String> {
     if !db.exists() {
-        return Err(format!("{} não existe", db.display()));
+        return Err(tf("import.error_missing", &[("path", &db.display())]));
     }
     let dir = std::env::temp_dir().join(format!(
         "sooth-legacy-import-{}-{}",
@@ -112,7 +114,7 @@ fn snapshot(db: &Path) -> Result<(PathBuf, Connection), String> {
     ));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join("legacy.db");
-    std::fs::copy(db, &target).map_err(|e| format!("não foi possível copiar o banco: {e}"))?;
+    std::fs::copy(db, &target).map_err(|e| tf("import.error_copy", &[("error", &e)]))?;
     for suffix in ["-wal", "-shm"] {
         let side = PathBuf::from(format!("{}{suffix}", db.display()));
         if side.exists() {
@@ -120,7 +122,7 @@ fn snapshot(db: &Path) -> Result<(PathBuf, Connection), String> {
         }
     }
     let connection = Connection::open_with_flags(&target, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .map_err(|e| format!("não foi possível abrir o banco: {e}"))?;
+        .map_err(|e| tf("import.error_open", &[("error", &e)]))?;
     Ok((dir, connection))
 }
 

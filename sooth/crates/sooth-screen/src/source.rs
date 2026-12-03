@@ -65,7 +65,7 @@ pub fn open(restore_token: Option<&str>, stopped: &dyn Fn() -> bool) -> Result<O
     match platform() {
         Platform::Portal | Platform::PortalUnavailable => crate::portal::open(restore_token, stopped),
         Platform::X11 => crate::x11::open(),
-        _ => Err("nenhuma sessão gráfica encontrada".into()),
+        _ => Err(crate::i18n::t("screen.no_graphical_session").into()),
     }
 }
 
@@ -76,5 +76,5 @@ pub fn open(_restore_token: Option<&str>, _stopped: &dyn Fn() -> bool) -> Result
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open(_restore_token: Option<&str>, _stopped: &dyn Fn() -> bool) -> Result<Opened, String> {
-    Err("captura de tela não suportada neste sistema".into())
+    Err(crate::i18n::t("screen.unsupported_system").into())
 }

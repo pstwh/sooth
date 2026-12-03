@@ -1,5 +1,6 @@
 mod drawing;
 mod extensions;
+mod i18n;
 mod tools;
 
 use std::path::PathBuf;
@@ -13,6 +14,24 @@ use crate::tools::{Brain, SharedBrain};
 
 const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:8976";
 
+fn app_language() -> String {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let config = match std::env::var_os("APPDATA").filter(|_| cfg!(windows)) {
+        Some(appdata) => PathBuf::from(appdata),
+        None => std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config")),
+    };
+    std::fs::read_to_string(config.join("sooth").join("config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|settings| settings.get("language").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default()
+}
+
 const INSTRUCTIONS: &str = "sooth is the user's second brain: a Markdown vault compatible with Obsidian. \
 Notes link to each other with [[wikilinks]] (also [[Note#Heading]], [[Note|alias]], embeds ![[file]]), carry #tags \
 and YAML frontmatter properties, and there is one daily note per day. Callouts look like '> [!note] Title'. \
@@ -22,7 +41,7 @@ Guidance: search the vault (search_notes, read_note, related_notes) before answe
 people, ideas or past meetings instead of relying on memory. Read a note fully before editing it. Prefer append_to_note, \
 remember and set_properties over rewriting whole notes, and use edit_note with exact text for targeted changes. \
 When creating notes, connect them to existing ones with [[wikilinks]] (check names with search_notes or read_note first) \
-and reuse the user's existing tags. Write content in the user's language (usually Portuguese). Never delete or \
+and reuse the user's existing tags. Write content in the language of the user's existing notes. Never delete or \
 overwrite content unless the user explicitly asks. Paths are relative to the vault root; notes can also be referred \
 to by name or alias, like a wikilink.";
 
@@ -91,14 +110,15 @@ fn vault_root(vault: &Option<PathBuf>, config: &Value) -> Result<PathBuf, String
     let root = vault
         .clone()
         .or_else(|| default_vault(config))
-        .ok_or_else(|| "nenhum cofre: use --vault <pasta>, SOOTH_VAULT ou abra um cofre no sooth".to_string())?;
+        .ok_or_else(|| "no vault: use --vault <folder>, SOOTH_VAULT or open a vault in sooth".to_string())?;
     if !root.is_dir() {
-        return Err(format!("o cofre {} não existe", root.display()));
+        return Err(format!("vault {} does not exist", root.display()));
     }
     Ok(root)
 }
 
 fn main() {
+    sooth_i18n::apply(&app_language());
     let mut vault = None;
     let mut http = None;
     let mut args = std::env::args().skip(1).peekable();

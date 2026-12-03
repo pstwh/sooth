@@ -5,6 +5,7 @@ use sooth_api::{icons, widgets};
 use sooth_recordings::Session;
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::views::dialogs::Dialog;
 use crate::views::recordings::{duration_label, size_label, url_of};
 
@@ -19,15 +20,21 @@ pub struct RecordingTab {
 
 pub fn day_label(date: DateTime<Local>) -> String {
     let weekday = match date.weekday() {
-        Weekday::Mon => "Segunda",
-        Weekday::Tue => "Terça",
-        Weekday::Wed => "Quarta",
-        Weekday::Thu => "Quinta",
-        Weekday::Fri => "Sexta",
-        Weekday::Sat => "Sábado",
-        Weekday::Sun => "Domingo",
+        Weekday::Mon => t("recording.weekday.monday"),
+        Weekday::Tue => t("recording.weekday.tuesday"),
+        Weekday::Wed => t("recording.weekday.wednesday"),
+        Weekday::Thu => t("recording.weekday.thursday"),
+        Weekday::Fri => t("recording.weekday.friday"),
+        Weekday::Sat => t("recording.weekday.saturday"),
+        Weekday::Sun => t("recording.weekday.sunday"),
     };
-    format!("{weekday}, {}", date.format("%d/%m/%Y"))
+    tf(
+        "recording.day_label",
+        &[
+            ("weekday", &weekday),
+            ("date", &date.format(t("recording.date_format"))),
+        ],
+    )
 }
 
 fn clock(ms: u64) -> String {
@@ -68,8 +75,13 @@ impl RecordingTab {
         }
         self.session
             .started()
-            .map(|d| format!("Gravação {}", d.format("%d/%m %H:%M")))
-            .unwrap_or_else(|| "Gravação".into())
+            .map(|d| {
+                tf(
+                    "recording.untitled_at",
+                    &[("when", &d.format(t("recording.short_datetime_format")))],
+                )
+            })
+            .unwrap_or_else(|| t("recording.untitled").into())
     }
 
     fn reload(&mut self) {
@@ -137,16 +149,22 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                 ui.horizontal_wrapped(|ui| {
                     let mut meta = Vec::new();
                     if let Some(started) = session.started() {
-                        meta.push(format!("{} · {}", day_label(started), started.format("%H:%M")));
+                        meta.push(tf(
+                            "recording.day_time",
+                            &[
+                                ("day", &day_label(started)),
+                                ("time", &started.format(t("recording.time_format"))),
+                            ],
+                        ));
                     }
                     meta.push(duration_label(session.duration_ms));
                     meta.push(if session.origin == "auto" {
-                        "reunião".into()
+                        t("recording.origin_meeting").into()
                     } else {
-                        "manual".into()
+                        t("recording.origin_manual").into()
                     });
                     if !session.frames.is_empty() {
-                        meta.push(format!("{} telas", session.frames.len()));
+                        meta.push(tn("recording.screens", session.frames.len() as u64, &[]));
                     }
                     meta.push(size_label(audio_bytes + frame_bytes));
                     ui.label(
@@ -156,10 +174,10 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                     )
                     .on_hover_text(crate::views::recordings::sizes_tooltip(audio_bytes, frame_bytes));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button(ui, icons::TRASH, "Apagar a gravação").clicked() {
+                        if widgets::icon_button(ui, icons::TRASH, t("recording.delete")).clicked() {
                             actions.push(Action::Trash);
                         }
-                        if widgets::icon_button(ui, icons::FOLDER_OPEN, "Abrir a pasta").clicked() {
+                        if widgets::icon_button(ui, icons::FOLDER_OPEN, t("recording.open_folder")).clicked() {
                             actions.push(Action::Folder);
                         }
                         if let Some(note) = &session.note
@@ -172,7 +190,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                             actions.push(Action::OpenNote(note.clone()));
                         }
                         if let Some(text) = transcript.as_ref().filter(|t| !t.trim().is_empty())
-                            && widgets::Button::new("Copiar transcrição")
+                            && widgets::Button::new(t("recording.copy_transcript"))
                                 .icon(icons::COPY)
                                 .small()
                                 .show(ui)
@@ -184,9 +202,9 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                             ui.add(egui::Spinner::new().size(14.0));
                         } else if audio.is_some()
                             && widgets::Button::new(if transcript.is_some() {
-                                "Transcrever de novo"
+                                t("recording.transcribe_again")
                             } else {
-                                "Transcrever"
+                                t("recording.transcribe")
                             })
                             .icon(icons::TEXT_ALIGN_LEFT)
                             .small()
@@ -205,10 +223,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                             .audio_widget_labeled(ui, &url, path, width, &session.duration_text());
                     }
                     None => {
-                        ui.label(
-                            RichText::new("O áudio desta gravação está em outro computador.")
-                                .color(palette.text_tertiary),
-                        );
+                        ui.label(RichText::new(t("recording.audio_elsewhere")).color(palette.text_tertiary));
                     }
                 }
                 if !session.frames.is_empty() {
@@ -217,7 +232,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                 }
                 if !session.markers.is_empty() {
                     ui.add_space(14.0);
-                    widgets::section_title(ui, "Marcadores");
+                    widgets::section_title(ui, t("recording.markers"));
                     for marker in &session.markers {
                         ui.horizontal(|ui| {
                             let stamp = ui
@@ -238,15 +253,15 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
                     }
                 }
                 ui.add_space(14.0);
-                widgets::section_title(ui, "Transcrição");
+                widgets::section_title(ui, t("recording.transcript"));
                 match &transcript {
                     Some(text) => transcript_view(ui, text, position_ms, &mut actions),
                     None => {
                         ui.label(
                             RichText::new(if busy {
-                                "Transcrevendo…"
+                                t("recording.transcribing")
                             } else {
-                                "Ainda não transcrita."
+                                t("recording.not_transcribed")
                             })
                             .color(palette.text_tertiary),
                         );
@@ -267,7 +282,7 @@ pub fn show(app: &mut App, ui: &mut Ui, index: usize) {
             Action::Trash => app.dialog = Some(Dialog::ConfirmDeleteRecording(session.id.clone())),
             Action::CopyTranscript(text) => {
                 ui.ctx().copy_text(text);
-                app.notify("Transcrição copiada");
+                app.notify(t("recording.transcript_copied"));
             }
             Action::Rename(title) => {
                 if let Some(mut stored) = sooth_recordings::load(&session.id) {
@@ -360,7 +375,7 @@ fn frames(app: &mut App, ui: &mut Ui, session: &Session, position_ms: u64, actio
             for candidate in &screens {
                 if widgets::chip(
                     ui,
-                    &format!("Tela {}", candidate + 1),
+                    &tf("recording.screen", &[("number", &(candidate + 1))]),
                     if *candidate == screen {
                         palette.accent
                     } else {
@@ -401,7 +416,7 @@ fn frames(app: &mut App, ui: &mut Ui, session: &Session, position_ms: u64, actio
             crate::media::open_external(&path);
         }
     } else {
-        ui.label(RichText::new("Tela indisponível neste computador.").color(palette.text_tertiary));
+        ui.label(RichText::new(t("recording.screen_unavailable")).color(palette.text_tertiary));
     }
     ui.add_space(6.0);
     let thumbs: Vec<(usize, &sooth_recordings::Frame)> = session

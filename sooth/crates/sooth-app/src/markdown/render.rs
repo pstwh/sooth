@@ -9,6 +9,7 @@ use sooth_api::{EmbedRequest, icons, widgets};
 use sooth_vault::{FileKind, Vault, parse};
 
 use super::{code, mermaid};
+use crate::i18n::{t, tf, tn};
 use crate::media::Media;
 use crate::memo::{TextCache, cached, key_of};
 use crate::plugins::{self, HostAction, PluginManager};
@@ -946,7 +947,9 @@ fn hover_preview(response: &egui::Response, target: &str, subpath: &str, env: &m
         } else {
             format!("{target}{subpath}")
         };
-        response.clone().on_hover_text(format!("{tip} (ainda não existe)"));
+        response
+            .clone()
+            .on_hover_text(tf("markdown.link_missing", &[("target", &tip)]));
         return;
     };
     if env.depth >= 2 {
@@ -1013,10 +1016,9 @@ fn query_block(ui: &mut Ui, query: &str, env: &mut Env<'_>) {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(format!(
-                    "{}  {}  ·  {} resultados",
+                    "{}  {}",
                     icons::MAGNIFYING_GLASS,
-                    query.trim(),
-                    hits.len()
+                    tn("markdown.query_results", hits.len() as u64, &[("query", &query.trim())])
                 ))
                 .font(theme::mono(11.5))
                 .color(palette.text_tertiary),
@@ -1232,7 +1234,7 @@ fn properties(ui: &mut Ui, yaml: &str, env: &mut Env<'_>) {
                         .color(palette.text_tertiary),
                 );
                 ui.label(
-                    RichText::new("Propriedades")
+                    RichText::new(t("markdown.properties"))
                         .font(theme::medium(13.0))
                         .color(palette.text_secondary),
                 );
@@ -1736,7 +1738,7 @@ pub fn code_block(ui: &mut Ui, lang: &str, text: &str, base: f32) {
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button_ex(ui, icons::COPY, "Copiar", 20.0, None).clicked() {
+                    if widgets::icon_button_ex(ui, icons::COPY, t("markdown.copy"), 20.0, None).clicked() {
                         ui.ctx().copy_text(text.trim_end_matches('\n').to_string());
                     }
                 });
@@ -1776,13 +1778,13 @@ fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
                         .color(palette.text_tertiary),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button_ex(ui, icons::COPY, "Copiar", 20.0, None).clicked() {
+                    if widgets::icon_button_ex(ui, icons::COPY, t("markdown.copy"), 20.0, None).clicked() {
                         ui.ctx().copy_text(source.to_string());
                     }
                     let (icon, tip) = if show_code {
-                        (icons::TREE_STRUCTURE, "Ver diagrama")
+                        (icons::TREE_STRUCTURE, t("markdown.show_diagram"))
                     } else {
-                        (icons::CODE, "Ver código")
+                        (icons::CODE, t("markdown.show_code"))
                     };
                     if widgets::icon_button_ex(ui, icon, tip, 20.0, None).clicked() {
                         show_code = !show_code;
@@ -1807,7 +1809,7 @@ fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
                         .vertical_centered(|ui| ui.add(egui::Image::new((texture.id(), shown)).sense(Sense::click())))
                         .inner
                         .on_hover_cursor(CursorIcon::ZoomIn)
-                        .on_hover_text("Clique para ampliar");
+                        .on_hover_text(t("markdown.click_to_zoom"));
                     if response.clicked() {
                         ui.data_mut(|d| d.insert_temp(zoom_id, true));
                     }
@@ -1819,7 +1821,7 @@ fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(14.0));
                         ui.label(
-                            RichText::new("Desenhando diagrama…")
+                            RichText::new(t("markdown.drawing_diagram"))
                                 .font(theme::regular(base * 0.9))
                                 .color(palette.text_secondary),
                         );
@@ -1827,7 +1829,7 @@ fn mermaid_block(ui: &mut Ui, text: &str, base: f32, dark: bool) {
                 }
                 Err(error) => {
                     ui.label(
-                        RichText::new(format!("Não foi possível desenhar o diagrama: {error}"))
+                        RichText::new(tf("markdown.diagram_error", &[("error", &error)]))
                             .font(theme::regular(base * 0.85))
                             .color(palette.red),
                     );
@@ -1847,7 +1849,7 @@ fn mermaid_zoom(ctx: &egui::Context, zoom_id: egui::Id, texture: &egui::TextureH
     let modal = egui::Modal::new(zoom_id.with("modal")).show(ctx, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close = widgets::icon_button(ui, icons::X, "Fechar").clicked();
+                close = widgets::icon_button(ui, icons::X, t("markdown.close")).clicked();
             });
         });
         egui::ScrollArea::both()
@@ -1940,8 +1942,12 @@ fn recording_card(ui: &mut Ui, id: &str, env: &mut Env<'_>) {
             ui.set_width(width - 24.0);
             let Some(session) = session else {
                 ui.label(
-                    RichText::new(format!("{} Gravação {id} não está neste computador", icons::MICROPHONE))
-                        .color(palette.text_tertiary),
+                    RichText::new(format!(
+                        "{} {}",
+                        icons::MICROPHONE,
+                        tf("markdown.recording_missing", &[("id", &id)])
+                    ))
+                    .color(palette.text_tertiary),
                 );
                 return;
             };
@@ -1958,13 +1964,18 @@ fn recording_card(ui: &mut Ui, id: &str, env: &mut Env<'_>) {
                 );
                 if !session.frames.is_empty() {
                     ui.label(
-                        RichText::new(format!("{} {} telas", icons::MONITOR, session.frames.len()))
-                            .font(theme::regular(12.0))
-                            .color(palette.text_secondary),
+                        RichText::new(format!(
+                            "{} {}",
+                            icons::MONITOR,
+                            tn("markdown.screens", session.frames.len() as u64, &[])
+                        ))
+                        .font(theme::regular(12.0))
+                        .color(palette.text_secondary),
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button_ex(ui, icons::ARROW_SQUARE_OUT, "Abrir a gravação", 26.0, None).clicked()
+                    if widgets::icon_button_ex(ui, icons::ARROW_SQUARE_OUT, t("markdown.open_recording"), 26.0, None)
+                        .clicked()
                     {
                         env.actions.push(HostAction::OpenUrl(url.clone()));
                     }
@@ -1973,9 +1984,9 @@ fn recording_card(ui: &mut Ui, id: &str, env: &mut Env<'_>) {
                             ui,
                             icons::TEXT_ALIGN_LEFT,
                             if session.transcript.is_some() {
-                                "Transcrever de novo"
+                                t("markdown.transcribe_again")
                             } else {
-                                "Transcrever"
+                                t("markdown.transcribe")
                             },
                             26.0,
                             None,
@@ -1995,7 +2006,7 @@ fn recording_card(ui: &mut Ui, id: &str, env: &mut Env<'_>) {
                 }
                 None => {
                     ui.label(
-                        RichText::new("O áudio desta gravação está em outro computador.")
+                        RichText::new(t("markdown.audio_elsewhere"))
                             .font(theme::regular(12.0))
                             .color(palette.text_tertiary),
                     );
@@ -2032,15 +2043,19 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
             .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new(format!("{}  \"{}\" não encontrado", icons::FILE_DASHED, embed.target))
-                        .font(theme::regular(13.0))
-                        .color(palette.text_secondary),
+                    RichText::new(format!(
+                        "{}  {}",
+                        icons::FILE_DASHED,
+                        tf("markdown.embed_not_found", &[("target", &embed.target)])
+                    ))
+                    .font(theme::regular(13.0))
+                    .color(palette.text_secondary),
                 );
             })
             .response
             .interact(Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Clique para criar");
+            .on_hover_text(t("markdown.click_to_create"));
         if response.clicked() {
             env.actions.push(HostAction::OpenLink {
                 link: embed.target.clone(),
@@ -2091,7 +2106,8 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
                 let width = (ui.available_width() - 40.0).min(620.0);
                 env.media.audio_widget(ui, &rel, &abs, width);
                 if crate::media::is_opus(&abs)
-                    && widgets::icon_button_ex(ui, icons::TEXT_ALIGN_LEFT, "Transcrever", 28.0, None).clicked()
+                    && widgets::icon_button_ex(ui, icons::TEXT_ALIGN_LEFT, t("markdown.transcribe"), 28.0, None)
+                        .clicked()
                 {
                     env.actions.push(HostAction::Transcribe(rel.clone()));
                 }
@@ -2136,7 +2152,9 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
                             .color(palette.text_secondary),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::icon_button_ex(ui, icons::ARROW_UP_RIGHT, "Abrir nota", 20.0, None).clicked() {
+                        if widgets::icon_button_ex(ui, icons::ARROW_UP_RIGHT, t("markdown.open_note"), 20.0, None)
+                            .clicked()
+                        {
                             env.actions.push(HostAction::OpenLink {
                                 link: format!("{}{}", rel, embed.subpath),
                                 from: env.source.to_string(),
@@ -2183,7 +2201,7 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
                                 .font(theme::medium(13.0))
                                 .color(palette.text),
                         );
-                        if widgets::Button::new("Abrir")
+                        if widgets::Button::new(t("markdown.open"))
                             .icon(icons::ARROW_SQUARE_OUT)
                             .small()
                             .show(ui)

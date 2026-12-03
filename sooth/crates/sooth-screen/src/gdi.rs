@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::core::BOOL;
 
 use crate::frame::{Frame, PixelOrder};
+use crate::i18n::t;
 use crate::source::{Opened, Source};
 
 const LAYOUT_REFRESH: Duration = Duration::from_secs(30);
@@ -135,7 +136,7 @@ impl GdiSource {
     fn rebuild(&mut self) -> Result<(), String> {
         let areas = monitor_areas();
         if areas.is_empty() {
-            return Err("nenhum monitor encontrado".into());
+            return Err(t("screen.no_monitor").into());
         }
         if areas.len() == self.surfaces.len() && areas.iter().zip(&self.surfaces).all(|(a, s)| *a == s.area) {
             return Ok(());
@@ -149,7 +150,7 @@ impl GdiSource {
             ReleaseDC(None, screen);
         }
         if surfaces.is_empty() {
-            return Err("não foi possível preparar a captura de tela".into());
+            return Err(t("screen.gdi_prepare_failed").into());
         }
         self.surfaces = surfaces;
         Ok(())

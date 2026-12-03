@@ -1,0 +1,12 @@
+[ribbon]
+toggle_sidebar = "Show or hide the sidebar"
+quick_switcher = "Quick switcher (Ctrl+O)"
+today = "Today's note (Ctrl+Shift+D)"
+briefing = "Your day: a summary of what's planned for today"
+graph = "Graph (Ctrl+G)"
+recordings = "Recordings"
+recordings_transcribing = "Recordings · {count} transcribing"
+settings = "Settings (Ctrl+,)"
+record_stop = "Stop and save the recording (Ctrl+Shift+R)"
+record_auto = "Record (Ctrl+Shift+R) · automatic recording on"
+record = "Record (Ctrl+Shift+R) · goes into the open note or becomes a meeting note"

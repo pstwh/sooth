@@ -3,6 +3,7 @@
 mod app;
 mod commands;
 mod editor;
+mod i18n;
 mod markdown;
 mod media;
 mod memo;
@@ -20,7 +21,8 @@ fn load_icon() -> Option<image::RgbaImage> {
 }
 
 fn report_startup_error(error: &eframe::Error) {
-    let message = format!("O sooth não conseguiu abrir a janela: {error}");
+    sooth_i18n::apply(&settings::AppSettings::load().language);
+    let message = i18n::tf("startup.window_failed", &[("error", error)]);
     eprintln!("{message}");
     let dir = settings::data_dir();
     let _ = std::fs::create_dir_all(&dir);

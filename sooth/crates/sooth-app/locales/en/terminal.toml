@@ -1,0 +1,3 @@
+[terminal]
+scrolled_up.one = "↑ {count} line up · scroll down to go back"
+scrolled_up.other = "↑ {count} lines up · scroll down to go back"

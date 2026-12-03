@@ -1,0 +1,7 @@
+[workspace]
+graph = "Graph"
+recordings = "Recordings"
+settings = "Settings"
+history = "History · {note}"
+conflicts = "Conflicts"
+new_tab = "New tab"

@@ -7,6 +7,7 @@ use sooth_api::{icons, widgets};
 use sooth_vault::Task;
 
 use crate::app::{App, Home};
+use crate::i18n::{t, tf, tn};
 use crate::markdown::render::{self, Env};
 use crate::plugins::HostAction;
 use crate::services::briefing::{self, Status};
@@ -83,18 +84,20 @@ pub fn toggle(app: &mut App) {
 
 fn greeting() -> &'static str {
     match chrono::Timelike::hour(&chrono::Local::now()) {
-        5..=11 => "Bom dia",
-        12..=17 => "Boa tarde",
-        _ => "Boa noite",
+        5..=11 => t("briefing.good_morning"),
+        12..=17 => t("briefing.good_afternoon"),
+        _ => t("briefing.good_evening"),
     }
 }
 
 fn long_date(date: NaiveDate) -> String {
-    format!(
-        "{}, {} de {}",
-        briefing::weekday_name(date),
-        chrono::Datelike::day(&date),
-        briefing::month_name(date)
+    tf(
+        "briefing.long_date",
+        &[
+            ("weekday", &briefing::weekday_name(date)),
+            ("day", &chrono::Datelike::day(&date)),
+            ("month", &briefing::month_name(date)),
+        ],
     )
 }
 
@@ -109,8 +112,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         widgets::empty_state(
             ui,
             icons::SUN,
-            "Abra um cofre",
-            "O resumo do dia usa as notas do cofre.",
+            t("briefing.no_vault_title"),
+            t("briefing.no_vault_hint"),
         );
         return;
     };
@@ -121,8 +124,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.briefing_ui.seen = true;
     }
     let agent_name = connections::agent(&app.settings.assistant_agent)
-        .map(|a| a.name)
-        .unwrap_or("assistente");
+        .map(|a| a.label())
+        .unwrap_or(t("briefing.assistant_fallback"));
     let mut refresh = false;
     let mut discuss: Option<String> = None;
     let mut open_daily = false;
@@ -156,7 +159,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
-                                RichText::new(format!("{}!", greeting()))
+                                RichText::new(greeting())
                                     .font(theme::bold(28.0))
                                     .extra_letter_spacing(-0.7)
                                     .color(palette.text),
@@ -168,7 +171,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             );
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::Button::new("Nota do dia")
+                            if widgets::Button::new(t("briefing.daily_note"))
                                 .icon(icons::CALENDAR_DOT)
                                 .small()
                                 .show(ui)
@@ -237,15 +240,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     if let Some(suggestion) = act {
         app.home = Some(Home::Assistant);
-        app.assistant.pending_paste = Some(format!(
-            "Uma das sugestões do resumo de hoje foi: {suggestion}\n\nMe ajude a fazer isso agora. "
-        ));
+        app.assistant.pending_paste = Some(tf("briefing.act_on_suggestion", &[("suggestion", &suggestion)]));
     }
     if let Some(text) = discuss {
         app.home = Some(Home::Assistant);
-        app.assistant.pending_paste = Some(format!(
-            "Este é o resumo do meu dia que você preparou:\n\n{text}\n\nSobre isso: "
-        ));
+        app.assistant.pending_paste = Some(tf("briefing.discuss_summary", &[("text", &text)]));
     }
 }
 
@@ -290,21 +289,19 @@ fn summary_card(
     let palette = Palette::of(ui.ctx());
     let root = app.vault.as_ref().map(|v| v.root.clone()).unwrap_or_default();
     let title = match viewing {
-        Some(date) => format!("Resumo de {}", long_date(date)),
-        None => "Resumo".to_string(),
+        Some(date) => tf("briefing.summary_of", &[("date", &long_date(date))]),
+        None => t("briefing.summary").to_string(),
     };
     card(ui, icons::SUN, &title, palette.orange, |ui| {
         let mut suggestions = Vec::new();
         if !available(app) {
             ui.label(
-                RichText::new(
-                    "O resumo é escrito pelo seu assistente. Escolha o Claude Code ou o Codex na aba Assistente para ativá-lo.",
-                )
-                .font(theme::regular(13.5))
-                .color(palette.text_secondary),
+                RichText::new(t("briefing.needs_assistant"))
+                    .font(theme::regular(13.5))
+                    .color(palette.text_secondary),
             );
             ui.add_space(8.0);
-            if widgets::Button::primary("Escolher assistente")
+            if widgets::Button::primary(t("briefing.choose_assistant"))
                 .icon(icons::SPARKLE)
                 .small()
                 .show(ui)
@@ -342,7 +339,7 @@ fn summary_card(
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if widgets::Button::primary("Conversar sobre isso")
+                    if widgets::Button::primary(t("briefing.discuss"))
                         .icon(icons::CHAT_CIRCLE_DOTS)
                         .small()
                         .show(ui)
@@ -352,7 +349,7 @@ fn summary_card(
                     }
                     if viewing.is_none()
                         && !matches!(status, Status::Running { .. })
-                        && widgets::Button::new("Gerar de novo")
+                        && widgets::Button::new(t("briefing.regenerate"))
                             .icon(icons::ARROW_CLOCKWISE)
                             .small()
                             .show(ui)
@@ -361,8 +358,14 @@ fn summary_card(
                         *refresh = true;
                     }
                     let footer = match time {
-                        Some(time) => format!("por {agent_name} às {}", time.format("%H:%M")),
-                        None => format!("por {agent_name}"),
+                        Some(time) => tf(
+                            "briefing.by_agent_at",
+                            &[
+                                ("agent", &agent_name),
+                                ("time", &time.format(t("briefing.time_format"))),
+                            ],
+                        ),
+                        None => tf("briefing.by_agent", &[("agent", &agent_name)]),
                     };
                     ui.label(
                         RichText::new(footer)
@@ -373,12 +376,12 @@ fn summary_card(
             }
             (None, Status::Failed(error)) => {
                 ui.label(
-                    RichText::new(format!("Não foi possível preparar o resumo: {error}"))
+                    RichText::new(tf("briefing.failed", &[("error", &error)]))
                         .font(theme::regular(13.0))
                         .color(palette.red),
                 );
                 ui.add_space(8.0);
-                if widgets::Button::new("Tentar de novo")
+                if widgets::Button::new(t("briefing.retry"))
                     .icon(icons::ARROW_CLOCKWISE)
                     .small()
                     .show(ui)
@@ -389,14 +392,12 @@ fn summary_card(
             }
             (None, Status::Idle) => {
                 ui.label(
-                    RichText::new(format!(
-                        "O {agent_name} pode ler suas notas, tarefas e conexões e contar o que está previsto para hoje."
-                    ))
-                    .font(theme::regular(13.5))
-                    .color(palette.text_secondary),
+                    RichText::new(tf("briefing.idle", &[("agent", &agent_name)]))
+                        .font(theme::regular(13.5))
+                        .color(palette.text_secondary),
                 );
                 ui.add_space(8.0);
-                if widgets::Button::primary("Preparar resumo")
+                if widgets::Button::primary(t("briefing.prepare"))
                     .icon(icons::SUN)
                     .small()
                     .show(ui)
@@ -410,11 +411,9 @@ fn summary_card(
                     ui.add(egui::Spinner::new().size(15.0).color(palette.text_tertiary));
                     let seconds = app.briefing.elapsed().map(|d| d.as_secs()).unwrap_or(0);
                     ui.label(
-                        RichText::new(format!(
-                            "O {agent_name} está lendo suas notas, tarefas e conexões… {seconds}s"
-                        ))
-                        .font(theme::regular(13.5))
-                        .color(palette.text_secondary),
+                        RichText::new(tf("briefing.running", &[("agent", &agent_name), ("seconds", &seconds)]))
+                            .font(theme::regular(13.5))
+                            .color(palette.text_secondary),
                     );
                 });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -429,7 +428,7 @@ fn suggestions_card(ui: &mut Ui, app: &mut App, suggestions: &[String], act: &mu
     card(
         ui,
         icons::LIGHTNING,
-        "Sugestões para os próximos dias",
+        t("briefing.suggestions_title"),
         palette.green,
         |ui| {
             for (index, suggestion) in suggestions.iter().enumerate() {
@@ -440,7 +439,11 @@ fn suggestions_card(ui: &mut Ui, app: &mut App, suggestions: &[String], act: &mu
                 let width = ui.available_width();
                 let button_width = ui
                     .painter()
-                    .layout_no_wrap("Fazer com o assistente".into(), theme::medium(12.5), palette.text)
+                    .layout_no_wrap(
+                        t("briefing.do_with_assistant").into(),
+                        theme::medium(12.5),
+                        palette.text,
+                    )
                     .size()
                     .x
                     + 56.0;
@@ -465,7 +468,7 @@ fn suggestions_card(ui: &mut Ui, app: &mut App, suggestions: &[String], act: &mu
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if widgets::Button::new("Fazer com o assistente")
+                        if widgets::Button::new(t("briefing.do_with_assistant"))
                             .icon(icons::SPARKLE)
                             .small()
                             .show(ui)
@@ -574,10 +577,10 @@ fn tasks_card(ui: &mut Ui, tasks: &[Task], date: NaiveDate, actions: &mut Vec<Ho
     overdue.sort_by_key(|t| t.due);
     upcoming.sort_by_key(|t| t.due);
     let undated = tasks.iter().filter(|t| t.due.is_none()).count();
-    card(ui, icons::CHECK_CIRCLE, "Tarefas", palette.accent, |ui| {
+    card(ui, icons::CHECK_CIRCLE, t("briefing.tasks"), palette.accent, |ui| {
         if overdue.is_empty() && due_today.is_empty() && upcoming.is_empty() {
             ui.label(
-                RichText::new("Nenhuma tarefa com prazo para hoje ou para esta semana.")
+                RichText::new(t("briefing.no_tasks"))
                     .font(theme::regular(13.0))
                     .color(palette.text_secondary),
             );
@@ -597,9 +600,9 @@ fn tasks_card(ui: &mut Ui, tasks: &[Task], date: NaiveDate, actions: &mut Vec<Ho
                 let badge = show_date.then(|| {
                     let due = task.due.unwrap_or(date);
                     let label = if due == date + chrono::Duration::days(1) {
-                        "amanhã".to_string()
+                        t("briefing.tomorrow").to_string()
                     } else {
-                        format!("{}/{}", chrono::Datelike::day(&due), chrono::Datelike::month(&due))
+                        due.format(t("briefing.short_date_format")).to_string()
                     };
                     (label, color)
                 });
@@ -607,19 +610,19 @@ fn tasks_card(ui: &mut Ui, tasks: &[Task], date: NaiveDate, actions: &mut Vec<Ho
             }
             if list.len() > 10 {
                 ui.label(
-                    RichText::new(format!("e mais {}", list.len() - 10))
+                    RichText::new(tf("briefing.and_more", &[("count", &(list.len() - 10))]))
                         .font(theme::regular(12.0))
                         .color(palette.text_tertiary),
                 );
             }
         };
-        section(ui, "Atrasadas", &overdue, palette.red, true);
-        section(ui, "Para hoje", &due_today, palette.accent, false);
-        section(ui, "Próximos 7 dias", &upcoming, palette.text_secondary, true);
+        section(ui, t("briefing.overdue"), &overdue, palette.red, true);
+        section(ui, t("briefing.due_today"), &due_today, palette.accent, false);
+        section(ui, t("briefing.next_7_days"), &upcoming, palette.text_secondary, true);
         if undated > 0 {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!("{undated} tarefas abertas sem data no cofre"))
+                RichText::new(tn("briefing.undated_tasks", undated as u64, &[]))
                     .font(theme::regular(11.5))
                     .color(palette.text_tertiary),
             );
@@ -629,10 +632,10 @@ fn tasks_card(ui: &mut Ui, tasks: &[Task], date: NaiveDate, actions: &mut Vec<Ho
 
 fn recent_card(ui: &mut Ui, recent: &[String], actions: &mut Vec<HostAction>) {
     let palette = Palette::of(ui.ctx());
-    card(ui, icons::CLOCK, "Mexidas por último", palette.purple, |ui| {
+    card(ui, icons::CLOCK, t("briefing.recent"), palette.purple, |ui| {
         if recent.is_empty() {
             ui.label(
-                RichText::new("Nenhuma nota ainda.")
+                RichText::new(t("briefing.no_notes"))
                     .font(theme::regular(13.0))
                     .color(palette.text_secondary),
             );
@@ -695,25 +698,33 @@ fn history_card(
     if days.is_empty() && viewing.is_none() {
         return;
     }
-    card(ui, icons::CALENDAR_DOT, "Dias anteriores", palette.green, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            if viewing.is_some() && pill(ui, "Hoje", false) {
-                *choice = Some(None);
-            }
-            for day in days {
-                let short: String = briefing::weekday_name(day).chars().take(3).collect();
-                let label = format!(
-                    "{short} {}/{}",
-                    chrono::Datelike::day(&day),
-                    chrono::Datelike::month(&day)
-                );
-                if pill(ui, &label, viewing == Some(day)) {
-                    *choice = Some(Some(day));
+    card(
+        ui,
+        icons::CALENDAR_DOT,
+        t("briefing.previous_days"),
+        palette.green,
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                if viewing.is_some() && pill(ui, t("briefing.today"), false) {
+                    *choice = Some(None);
                 }
-            }
-        });
-    });
+                for day in days {
+                    let short: String = briefing::weekday_name(day).chars().take(3).collect();
+                    let label = tf(
+                        "briefing.history_day",
+                        &[
+                            ("weekday", &short),
+                            ("date", &day.format(t("briefing.short_date_format"))),
+                        ],
+                    );
+                    if pill(ui, &label, viewing == Some(day)) {
+                        *choice = Some(Some(day));
+                    }
+                }
+            });
+        },
+    );
 }
 
 fn pill(ui: &mut Ui, label: &str, selected: bool) -> bool {

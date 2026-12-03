@@ -1,0 +1,8 @@
+[welcome]
+tagline = "Suas notas em markdown, compatíveis com o Obsidian, com gravação e transcrição."
+indexing = "Indexando {path}…"
+open_folder = "Abrir pasta como cofre"
+create_vault = "Criar cofre"
+clone_github = "Clonar do GitHub"
+recent = "Recentes"
+obsidian_vaults = "Cofres do Obsidian neste computador"

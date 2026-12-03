@@ -70,7 +70,7 @@ pub mod ffi {
     }
 
     pub fn panicked() -> Value {
-        json!({"error": "o plugin falhou ao executar a ferramenta"})
+        json!({"error": "the plugin failed while running the tool"})
     }
 
     pub fn describe(provider: &dyn ToolProvider) -> Value {

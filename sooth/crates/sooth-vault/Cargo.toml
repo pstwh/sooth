@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sooth-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
@@ -11,3 +12,6 @@ regex.workspace = true
 walkdir.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+sooth-i18n.workspace = true

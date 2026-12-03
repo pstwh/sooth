@@ -4,6 +4,7 @@ use std::path::Path;
 use sooth_api::MergeOutcome;
 
 use crate::document::{Document, Format};
+use crate::i18n::{tf, tn};
 use crate::scene::Element;
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -19,29 +20,26 @@ pub struct Stats {
 
 impl Stats {
     pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} elementos iguais", self.same)];
+        let mut parts = vec![tn("excalidraw.merge.same", self.same as u64, &[])];
         if self.ours_only > 0 {
-            parts.push(format!("{} só na sua versão", self.ours_only));
+            parts.push(tf("excalidraw.merge.ours_only", &[("count", &self.ours_only)]));
         }
         if self.theirs_only > 0 {
-            parts.push(format!("{} só na remota", self.theirs_only));
+            parts.push(tf("excalidraw.merge.theirs_only", &[("count", &self.theirs_only)]));
         }
         if self.ours_changed > 0 {
-            parts.push(format!("{} alterados só por você", self.ours_changed));
+            parts.push(tn("excalidraw.merge.ours_changed", self.ours_changed as u64, &[]));
         }
         if self.theirs_changed > 0 {
-            parts.push(format!("{} alterados só na remota", self.theirs_changed));
+            parts.push(tn("excalidraw.merge.theirs_changed", self.theirs_changed as u64, &[]));
         }
         if self.both_changed > 0 {
-            parts.push(format!(
-                "{} alterados nos dois lados (ficou a versão mais recente)",
-                self.both_changed
-            ));
+            parts.push(tn("excalidraw.merge.both_changed", self.both_changed as u64, &[]));
         }
         if self.removed > 0 {
-            parts.push(format!("{} apagados", self.removed));
+            parts.push(tn("excalidraw.merge.removed", self.removed as u64, &[]));
         }
-        format!("Mesclado: {}", parts.join(", "))
+        tf("excalidraw.merge.summary", &[("parts", &parts.join(", "))])
     }
 }
 
@@ -122,9 +120,9 @@ pub fn merge_documents(path: &Path, base: Option<&[u8]>, ours: &[u8], theirs: &[
     let ours_text = String::from_utf8_lossy(ours).to_string();
     let theirs_text = String::from_utf8_lossy(theirs).to_string();
     let mut merged =
-        Document::parse(&ours_text, format).map_err(|e| format!("Não foi possível ler a sua versão: {e}"))?;
+        Document::parse(&ours_text, format).map_err(|e| tf("excalidraw.merge.ours_invalid", &[("error", &e)]))?;
     let other =
-        Document::parse(&theirs_text, format).map_err(|e| format!("Não foi possível ler a versão remota: {e}"))?;
+        Document::parse(&theirs_text, format).map_err(|e| tf("excalidraw.merge.theirs_invalid", &[("error", &e)]))?;
     let original = base.and_then(|b| Document::parse(&String::from_utf8_lossy(b), format).ok());
     let (elements, stats) = merge_elements(
         original.as_ref().map(|d| d.scene.elements.as_slice()),
@@ -186,8 +184,8 @@ mod tests {
         let ids: Vec<&str> = merged.scene.elements.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, vec!["shared", "theirs", "mine"]);
         assert_eq!(merged.scene.find("shared").unwrap().x, 20.0);
-        assert!(outcome.summary.starts_with("Mesclado:"));
-        assert!(outcome.summary.contains("1 apagados"));
+        assert!(outcome.summary.starts_with("Merged:"));
+        assert!(outcome.summary.contains("1 deleted"));
     }
 
     #[test]

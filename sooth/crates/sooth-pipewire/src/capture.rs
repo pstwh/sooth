@@ -51,7 +51,7 @@ fn lock(slot: &Mutex<Slot>) -> MutexGuard<'_, Slot> {
 impl Capture {
     pub fn start(fd: OwnedFd, nodes: Vec<u32>) -> Result<Self, String> {
         if nodes.is_empty() {
-            return Err("nenhuma tela selecionada".into());
+            return Err("no screen selected".into());
         }
         let slots: Slots = Arc::new(nodes.iter().map(|_| Mutex::new(Slot::default())).collect());
         let (quit, quit_receiver) = pw::channel::channel::<()>();
@@ -73,7 +73,7 @@ impl Capture {
         match ready_receiver.recv_timeout(READY_TIMEOUT) {
             Ok(Ok(())) => Ok(capture),
             Ok(Err(err)) => Err(format!("PipeWire: {err}")),
-            Err(_) => Err("PipeWire não respondeu".into()),
+            Err(_) => Err("PipeWire did not respond".into()),
         }
     }
 
@@ -248,7 +248,7 @@ fn run(
                     _ => None,
                 };
                 if state.order.is_none() {
-                    lock(&param_slots[index]).error = Some("formato de vídeo não suportado".into());
+                    lock(&param_slots[index]).error = Some("unsupported video format".into());
                 }
             })
             .process(move |stream, state| {
@@ -265,7 +265,7 @@ fn run(
             })
             .register()
             .map_err(|err| err.to_string())?;
-        let mut pods = [Pod::from_bytes(&params).ok_or("parâmetros de vídeo inválidos")?];
+        let mut pods = [Pod::from_bytes(&params).ok_or("invalid video parameters")?];
         stream
             .connect(
                 spa::utils::Direction::Input,

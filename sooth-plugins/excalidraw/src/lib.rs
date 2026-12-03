@@ -1,4 +1,5 @@
 pub mod config;
+mod i18n;
 pub use excalidraw_format::{document, elbow, fractional, lzstring, scene};
 
 pub mod editor;
@@ -23,6 +24,7 @@ use sooth_api::{
 use crate::config::{Config, Settings};
 use crate::document::{Document, Format};
 use crate::editor::{Editor, spawn_load};
+use crate::i18n::{t, tf};
 use crate::images::{ImageStore, Resolver};
 use crate::render::{Camera, Context as RenderContext};
 
@@ -119,7 +121,7 @@ impl ExcalidrawPlugin {
         match host.write(&path, content.as_bytes()) {
             Ok(()) => Some(path),
             Err(err) => {
-                host.error(&format!("Não foi possível criar o desenho: {err}"));
+                host.error(&tf("excalidraw.create_failed", &[("error", &err)]));
                 None
             }
         }
@@ -174,7 +176,7 @@ impl ExcalidrawPlugin {
         }
         let response = response
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Abrir no Excalidraw");
+            .on_hover_text(t("excalidraw.open_in_excalidraw"));
         if response.clicked() {
             let new_tab = ui.input(|i| i.modifiers.command);
             host.open(&request.path, new_tab);
@@ -235,7 +237,7 @@ fn poll_preview(preview: &mut Preview, ui: &Ui) {
             Ok(Ok(document)) => preview.state = PreviewState::Ready(Box::new(document)),
             Ok(Err(err)) => preview.state = PreviewState::Failed(err),
             Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
-            Err(_) => preview.state = PreviewState::Failed("Falha ao carregar".into()),
+            Err(_) => preview.state = PreviewState::Failed(t("excalidraw.load_failed").into()),
         }
     }
 }
@@ -284,7 +286,7 @@ fn paint_preview(ui: &Ui, rect: Rect, preview: &mut Preview, drawing: &Path, hos
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    "Desenho vazio",
+                    t("excalidraw.empty_drawing"),
                     theme::medium(13.0),
                     palette.text_tertiary,
                 );
@@ -295,7 +297,7 @@ fn paint_preview(ui: &Ui, rect: Rect, preview: &mut Preview, drawing: &Path, hos
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "Carregando desenho…",
+                t("excalidraw.loading"),
                 theme::medium(13.0),
                 palette.text_secondary,
             );
@@ -335,8 +337,7 @@ impl Plugin for ExcalidrawPlugin {
             id: "excalidraw".into(),
             name: "Excalidraw".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Desenhos Excalidraw compatíveis com o plugin do Obsidian (.excalidraw.md e .excalidraw)"
-                .into(),
+            description: t("excalidraw.description").into(),
             author: "sooth".into(),
         }
     }
@@ -364,7 +365,7 @@ impl Plugin for ExcalidrawPlugin {
         vec![
             Command {
                 id: "excalidraw:new".into(),
-                name: "Novo desenho Excalidraw".into(),
+                name: t("excalidraw.new_drawing").into(),
                 icon: icons::PEN_NIB.into(),
                 shortcut: None,
                 in_new_menu: true,
@@ -372,7 +373,7 @@ impl Plugin for ExcalidrawPlugin {
             },
             Command {
                 id: "excalidraw:new-embed".into(),
-                name: "Novo desenho Excalidraw e inserir na nota".into(),
+                name: t("excalidraw.new_drawing_embed").into(),
                 icon: icons::PEN_NIB.into(),
                 shortcut: None,
                 in_new_menu: false,
@@ -398,7 +399,7 @@ impl Plugin for ExcalidrawPlugin {
                     let from = active.clone().unwrap_or_else(|| path.clone());
                     let link = host.link_text(&path, &from);
                     if active.is_some() && !host.insert_at_cursor(&format!("![[{link}]]")) {
-                        host.notify("Abra uma nota para inserir o desenho");
+                        host.notify(t("excalidraw.open_note_to_insert"));
                     }
                     host.open(&path, true);
                 }
@@ -457,9 +458,9 @@ impl Plugin for ExcalidrawPlugin {
         let effective = settings.effective();
         let draft = self.draft.get_or_insert_with(|| effective.clone());
         let source = if settings.has_obsidian {
-            "Valores padrão lidos de .obsidian/plugins/obsidian-excalidraw-plugin/data.json. Alterações aqui ficam salvas só no sooth."
+            t("excalidraw.settings.source_obsidian")
         } else {
-            "Nenhuma configuração do plugin do Obsidian encontrada neste vault: usando os padrões do Excalidraw."
+            t("excalidraw.settings.source_default")
         };
         ui.label(
             egui::RichText::new(source)
@@ -471,39 +472,44 @@ impl Plugin for ExcalidrawPlugin {
         widgets::group(ui, |ui| {
             changed |= text_row(
                 ui,
-                "Pasta dos desenhos",
-                "Onde novos desenhos são criados",
+                t("excalidraw.settings.folder"),
+                t("excalidraw.settings.folder_hint"),
                 &mut draft.folder,
             );
-            changed |= text_row(ui, "Prefixo do nome", "Ex.: \"Drawing \"", &mut draft.prefix);
             changed |= text_row(
                 ui,
-                "Formato da data",
-                "Formato do moment.js, ex.: YYYY-MM-DD HH.mm.ss",
+                t("excalidraw.settings.prefix"),
+                t("excalidraw.settings.prefix_hint"),
+                &mut draft.prefix,
+            );
+            changed |= text_row(
+                ui,
+                t("excalidraw.settings.date_format"),
+                t("excalidraw.settings.date_format_hint"),
                 &mut draft.date_format,
             );
             changed |= text_row(
                 ui,
-                "Modelo",
-                "Desenho usado como base para novos desenhos",
+                t("excalidraw.settings.template"),
+                t("excalidraw.settings.template_hint"),
                 &mut draft.template_path,
             );
             changed |= toggle_row(
                 ui,
-                "Comprimir dados",
-                "Salva o desenho como compressed-json, igual ao Obsidian",
+                t("excalidraw.settings.compress"),
+                t("excalidraw.settings.compress_hint"),
                 &mut draft.compress,
             );
             changed |= toggle_row(
                 ui,
-                "Extensão .excalidraw.md",
-                "Desativado cria apenas .md com o frontmatter do Excalidraw",
+                t("excalidraw.settings.extension"),
+                t("excalidraw.settings.extension_hint"),
                 &mut draft.use_excalidraw_extension,
             );
             changed |= toggle_row(
                 ui,
-                "Seguir tema escuro",
-                "Mostra a tela do desenho no tema escuro quando o sooth estiver escuro",
+                t("excalidraw.settings.dark_canvas"),
+                t("excalidraw.settings.dark_canvas_hint"),
                 &mut draft.dark_canvas,
             );
         });
@@ -528,8 +534,8 @@ impl Plugin for ExcalidrawPlugin {
             snapshot.save(host);
         }
         ui.add_space(8.0);
-        let example = format!(
-            "Próximo desenho: {}/{}{}{}",
+        let next_path = format!(
+            "{}/{}{}{}",
             draft.folder.trim_matches('/'),
             draft.prefix,
             moment::format(&draft.date_format, &chrono::Local::now()),
@@ -539,6 +545,7 @@ impl Plugin for ExcalidrawPlugin {
                 ".md"
             }
         );
+        let example = tf("excalidraw.settings.next_drawing", &[("path", &next_path)]);
         ui.label(
             egui::RichText::new(example)
                 .font(theme::mono(12.0))
@@ -550,10 +557,7 @@ impl Plugin for ExcalidrawPlugin {
         } != config::Overrides::default();
         if customized {
             ui.add_space(6.0);
-            if widgets::Button::new("Voltar aos valores do Obsidian")
-                .show(ui)
-                .clicked()
-            {
+            if widgets::Button::new(t("excalidraw.settings.reset")).show(ui).clicked() {
                 let toolbar_pinned = config::Settings::load(host).overrides.toolbar_pinned;
                 let settings = self.settings(host);
                 settings.overrides = config::Overrides {

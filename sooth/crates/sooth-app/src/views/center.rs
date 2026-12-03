@@ -5,6 +5,7 @@ use sooth_vault::FileKind;
 
 use crate::app::{App, Home};
 use crate::editor;
+use crate::i18n::{t, tf, tn};
 use crate::plugins;
 use crate::workspace::TabKind;
 
@@ -74,7 +75,7 @@ fn tab_bar(app: &mut App, ui: &mut Ui) {
         if widgets::icon_button_ex(
             ui,
             icons::ARROW_LEFT,
-            "Voltar (Alt+←)",
+            t("center.back"),
             26.0,
             (!back_enabled).then_some(palette.text_tertiary),
         )
@@ -86,7 +87,7 @@ fn tab_bar(app: &mut App, ui: &mut Ui) {
         if widgets::icon_button_ex(
             ui,
             icons::ARROW_RIGHT,
-            "Avançar (Alt+→)",
+            t("center.forward"),
             26.0,
             (!forward_enabled).then_some(palette.text_tertiary),
         )
@@ -97,11 +98,11 @@ fn tab_bar(app: &mut App, ui: &mut Ui) {
         }
         ui.add_space(4.0);
         let mut pinned = vec![
-            (Home::Assistant, icons::SPARKLE, "Assistente"),
-            (Home::Connections, icons::PLUGS_CONNECTED, "Conexões"),
+            (Home::Assistant, icons::SPARKLE, t("center.assistant")),
+            (Home::Connections, icons::PLUGS_CONNECTED, t("center.connections")),
         ];
         if app.settings.briefing && crate::views::briefing::available(app) {
-            pinned.push((Home::Today, icons::SUN, "Seu dia"));
+            pinned.push((Home::Today, icons::SUN, t("center.your_day")));
         }
         for (home, icon, label) in pinned {
             if pinned_tab(ui, icon, label, app.home == Some(home)) {
@@ -197,21 +198,21 @@ fn tab_bar(app: &mut App, ui: &mut Ui) {
                             reorder = Some((*from, index));
                         }
                         egui::Popup::context_menu(&response).show(|ui| {
-                            if widgets::menu_item(ui, icons::X, "Fechar", false) {
+                            if widgets::menu_item(ui, icons::X, t("center.close"), false) {
                                 close = Some(index);
                             }
-                            if widgets::menu_item(ui, icons::X_CIRCLE, "Fechar as outras", false) {
+                            if widgets::menu_item(ui, icons::X_CIRCLE, t("center.close_others"), false) {
                                 activate = Some(usize::MAX - index);
                             }
                         });
                     }
                 });
             });
-        if widgets::icon_button(ui, icons::PLUS, "Nova nota (Ctrl+N)").clicked() {
+        if widgets::icon_button(ui, icons::PLUS, t("center.new_note")).clicked() {
             app.create_note(None, None, true);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::icon_button(ui, icons::SIDEBAR_SIMPLE, "Barra lateral direita").clicked() {
+            if widgets::icon_button(ui, icons::SIDEBAR_SIMPLE, t("center.right_sidebar")).clicked() {
                 app.settings.right_open = !app.settings.right_open;
                 app.save_settings();
             }
@@ -404,7 +405,7 @@ fn content_area(app: &mut App, ui: &mut Ui) {
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if path.ends_with(".md")
-                        && widgets::Button::new("Abrir como markdown")
+                        && widgets::Button::new(t("center.open_as_markdown"))
                             .icon(icons::FILE_TEXT)
                             .small()
                             .show(ui)
@@ -437,11 +438,7 @@ fn content_area(app: &mut App, ui: &mut Ui) {
             file_view(ui, vault, media, &path);
         }
         TabKind::Graph(graph) => {
-            page_header(
-                ui,
-                "Grafo",
-                "Todas as notas e as ligações entre elas. Arraste para mover, role para aproximar.",
-            );
+            page_header(ui, t("center.graph"), t("center.graph_hint"));
             ui.add_space(8.0);
             graph.controls(ui);
             ui.add_space(8.0);
@@ -473,12 +470,12 @@ fn file_view(ui: &mut Ui, vault: &sooth_vault::Vault, media: &mut crate::media::
                 .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("O sooth não abre este tipo de arquivo diretamente.")
+                        RichText::new(t("center.unsupported_file"))
                             .font(theme::regular(13.5))
                             .color(palette.text_secondary),
                     );
                     ui.add_space(8.0);
-                    if widgets::Button::primary("Abrir no app padrão")
+                    if widgets::Button::primary(t("center.open_external"))
                         .icon(icons::ARROW_SQUARE_OUT)
                         .show(ui)
                         .clicked()
@@ -502,16 +499,16 @@ fn empty(app: &mut App, ui: &mut Ui) {
         );
         ui.add_space(8.0);
         ui.label(
-            RichText::new("Nenhuma nota aberta")
+            RichText::new(t("center.no_note_open"))
                 .font(theme::semibold(17.0))
                 .color(palette.text_secondary),
         );
         ui.add_space(14.0);
         for (id, label, keys) in [
-            ("new-note", "Criar nova nota", "Ctrl+N"),
-            ("switcher", "Abrir arquivo", "Ctrl+O"),
-            ("daily", "Nota de hoje", "Ctrl+Shift+D"),
-            ("palette", "Paleta de comandos", "Ctrl+P"),
+            ("new-note", t("center.create_note"), "Ctrl+N"),
+            ("switcher", t("center.open_file"), "Ctrl+O"),
+            ("daily", t("center.today_note"), "Ctrl+Shift+D"),
+            ("palette", t("center.command_palette"), "Ctrl+P"),
         ] {
             let response = ui
                 .add(
@@ -531,7 +528,7 @@ fn empty(app: &mut App, ui: &mut Ui) {
         if !app.recent.is_empty() {
             ui.add_space(18.0);
             ui.label(
-                RichText::new("Recentes")
+                RichText::new(t("center.recent"))
                     .font(theme::medium(13.0))
                     .color(palette.text_tertiary),
             );
@@ -581,7 +578,7 @@ fn status_bar(app: &mut App, ui: &mut Ui) {
                 let response = ui
                     .add(
                         egui::Label::new(
-                            RichText::new(format!("{} {count} menções", icons::LINK))
+                            RichText::new(format!("{} {}", icons::LINK, tn("center.mentions", count as u64, &[])))
                                 .font(font.clone())
                                 .color(palette.text_tertiary),
                         )
@@ -605,17 +602,17 @@ fn status_bar(app: &mut App, ui: &mut Ui) {
                 .filter(|w| w.chars().any(char::is_alphanumeric))
                 .count();
             ui.label(
-                RichText::new(format!("{words} palavras"))
+                RichText::new(tn("center.words", words as u64, &[]))
                     .font(font.clone())
                     .color(palette.text_tertiary),
             );
             ui.label(
-                RichText::new(format!("{} caracteres", note.text.chars().count()))
+                RichText::new(tn("center.characters", note.text.chars().count() as u64, &[]))
                     .font(font.clone())
                     .color(palette.text_tertiary),
             );
             ui.label(
-                RichText::new(format!("linha {}", note.cursor_line + 1))
+                RichText::new(tf("center.line", &[("line", &(note.cursor_line + 1))]))
                     .font(font.clone())
                     .color(palette.text_tertiary),
             );
@@ -623,9 +620,12 @@ fn status_bar(app: &mut App, ui: &mut Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(vault) = &app.vault {
                 ui.label(
-                    RichText::new(format!("{} notas · {} arquivos", vault.notes.len(), vault.files.len()))
-                        .font(font.clone())
-                        .color(palette.text_tertiary),
+                    RichText::new(tf(
+                        "center.vault_stats",
+                        &[("notes", &vault.notes.len()), ("files", &vault.files.len())],
+                    ))
+                    .font(font.clone())
+                    .color(palette.text_tertiary),
                 );
             }
             if !app.recording.is_idle() {
@@ -633,7 +633,7 @@ fn status_bar(app: &mut App, ui: &mut Ui) {
             }
             if app.sync.busy() {
                 ui.label(
-                    RichText::new("sincronizando…")
+                    RichText::new(t("center.syncing"))
                         .font(font.clone())
                         .color(palette.text_tertiary),
                 );

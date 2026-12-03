@@ -1,3 +1,4 @@
+mod i18n;
 pub mod local;
 
 use std::path::Path;
@@ -8,15 +9,15 @@ use ureq::Agent;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TranscribeError {
-    #[error("servidor de transcrição inacessível em {0}")]
+    #[error("{}", crate::i18n::tf("transcribe.unreachable", &[("url", &.0)]))]
     Unreachable(String),
-    #[error("servidor de transcrição ainda não está pronto (HTTP {0})")]
+    #[error("{}", crate::i18n::tf("transcribe.not_ready", &[("status", &.0)]))]
     NotReady(u16),
-    #[error("transcrição falhou (HTTP {0}): {1}")]
+    #[error("{}", crate::i18n::tf("transcribe.failed", &[("status", &.0), ("detail", &.1)]))]
     Failed(u16, String),
     #[error("{0}")]
     Other(String),
-    #[error("nenhuma trilha produziu transcrição")]
+    #[error("{}", crate::i18n::t("transcribe.empty"))]
     Empty,
     #[error(transparent)]
     Io(#[from] std::io::Error),

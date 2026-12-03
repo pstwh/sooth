@@ -1,0 +1,10 @@
+[mcp]
+start_failed = "não foi possível iniciar \"{command}\": {error}"
+server_exited_error = "o servidor encerrou: {error}"
+server_exited = "o servidor encerrou"
+server_timeout = "o servidor não respondeu a tempo"
+invalid_response = "resposta inválida do servidor"
+empty_url = "endereço vazio"
+sse_unsupported = "conexões SSE não são suportadas"
+empty_command = "comando vazio"
+empty_response = "resposta vazia"

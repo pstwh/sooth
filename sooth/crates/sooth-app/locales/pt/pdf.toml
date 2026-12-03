@@ -1,0 +1,11 @@
+[pdf]
+html_lang = "pt-BR"
+style_default = "Padrão"
+origin_builtin = "embutido"
+origin_global = "global"
+origin_vault = "cofre"
+origin_snippet = "snippet do Obsidian"
+no_browser = "nenhum navegador compatível encontrado (Chrome, Chromium, Brave, Edge ou Vivaldi); defina SOOTH_PDF_BROWSER"
+browser_failed = "não foi possível abrir o navegador: {error}"
+timeout = "o navegador demorou demais para gerar o PDF"
+not_generated = "o navegador não gerou o PDF"

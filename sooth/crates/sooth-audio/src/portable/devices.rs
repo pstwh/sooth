@@ -1,12 +1,14 @@
 use cpal::traits::{DeviceTrait, HostTrait};
 
+use crate::i18n::t;
+
 pub const LOOPBACK_PREFIX: &str = "loopback:";
 
 fn name(device: &cpal::Device) -> String {
     device
         .description()
         .map(|d| d.name().to_string())
-        .unwrap_or_else(|_| "padrão".to_string())
+        .unwrap_or_else(|_| t("audio.default_device").to_string())
 }
 
 pub fn default_microphone() -> Option<String> {

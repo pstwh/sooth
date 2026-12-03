@@ -1,0 +1,6 @@
+[media]
+open_audio_failed = "Could not open the audio: {error}"
+playback_failed = "Audio playback failed."
+open_in_player = "Open in player"
+pause = "Pause"
+play = "Play"

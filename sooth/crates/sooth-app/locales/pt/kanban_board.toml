@@ -1,0 +1,9 @@
+[kanban_board]
+no_vault = "Nenhum cofre aberto"
+already_imported = "Os cards da aplicação legada já estavam no quadro"
+cards.one = "{count} card"
+cards.other = "{count} cards"
+work_periods.one = "{count} período de trabalho ({duration})"
+work_periods.other = "{count} períodos de trabalho ({duration})"
+imported = "{cards} em {board}"
+imported_with_history = "{cards} em {board} e {periods}"

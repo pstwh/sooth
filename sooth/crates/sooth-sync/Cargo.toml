@@ -4,7 +4,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sooth-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true
 sooth-vault.workspace = true
+
+[build-dependencies]
+sooth-i18n.workspace = true

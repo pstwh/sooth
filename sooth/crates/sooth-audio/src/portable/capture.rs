@@ -8,6 +8,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 
 use crate::devices::LOOPBACK_PREFIX;
+use crate::i18n::{t, tf};
 use crate::resample::{Resampler, to_i16};
 
 pub const CAPTURE_RATE: u32 = 48_000;
@@ -61,7 +62,7 @@ pub fn start(
                 host.default_input_device()
             };
             let Some(device) = device else {
-                let _ = ready_tx.send(Err("dispositivo de áudio não encontrado".into()));
+                let _ = ready_tx.send(Err(t("audio.device_not_found").into()));
                 return;
             };
             let supported = if loopback {
@@ -105,7 +106,7 @@ pub fn start(
                 SampleFormat::I16 => build::<i16>(&device, config, sink),
                 SampleFormat::I32 => build::<i32>(&device, config, sink),
                 SampleFormat::U16 => build::<u16>(&device, config, sink),
-                other => Err(format!("formato de áudio não suportado: {other}")),
+                other => Err(tf("audio.unsupported_format", &[("format", &other)])),
             };
             let stream = match stream.and_then(|s| s.play().map(|_| s).map_err(|e| e.to_string())) {
                 Ok(stream) => stream,

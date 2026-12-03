@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use crate::document::{Document, Format};
+use crate::i18n::{t, tn};
 use crate::scene::Element;
 
 pub struct ProposalView {
@@ -131,18 +132,17 @@ impl ProposalView {
 
     pub fn description(&self) -> String {
         let mut parts = Vec::new();
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         if !self.added.is_empty() {
-            parts.push(plural(self.added.len(), "novo", "novos"));
+            parts.push(tn("excalidraw.review.added", self.added.len() as u64, &[]));
         }
         if !self.changed.is_empty() {
-            parts.push(plural(self.changed.len(), "alterado", "alterados"));
+            parts.push(tn("excalidraw.review.changed", self.changed.len() as u64, &[]));
         }
         if !self.removed.is_empty() {
-            parts.push(plural(self.removed.len(), "removido", "removidos"));
+            parts.push(tn("excalidraw.review.removed", self.removed.len() as u64, &[]));
         }
         if parts.is_empty() {
-            "sem mudanças visíveis".into()
+            t("excalidraw.review.no_changes").into()
         } else {
             parts.join(", ")
         }
@@ -173,6 +173,6 @@ mod tests {
         assert!(view.changed.contains(&moved.id));
         assert!(view.removed.contains(&gone.id));
         assert!(!view.changed.contains(&keep.id));
-        assert_eq!(view.description(), "1 novo, 1 alterado, 1 removido");
+        assert_eq!(view.description(), "1 new, 1 changed, 1 removed");
     }
 }

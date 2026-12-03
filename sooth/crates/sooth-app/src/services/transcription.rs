@@ -7,6 +7,7 @@ use sooth_transcribe::Transcriber;
 use sooth_transcribe::local::{LocalConfig, LocalServer};
 
 use super::{AppEvent, Events};
+use crate::i18n::t;
 use crate::settings::AudioSettings;
 
 const LOCAL_IDLE: Duration = Duration::from_secs(5 * 60);
@@ -131,7 +132,7 @@ fn run(inner: Arc<Inner>) {
             Ok(Transcriber::new(&settings.stt_url))
         };
         let outcome = transcriber
-            .and_then(|t| t.transcribe_file(&job.path, &settings.stt_language))
+            .and_then(|transcriber| transcriber.transcribe_file(&job.path, &settings.stt_language))
             .map_err(|e| e.to_string());
         match outcome {
             Ok(result) => {
@@ -139,7 +140,7 @@ fn run(inner: Arc<Inner>) {
                 if text.trim().is_empty() {
                     inner.events.send(AppEvent::TranscriptionFailed {
                         audio: job.audio,
-                        error: "A transcrição veio vazia.".into(),
+                        error: t("transcription.empty").into(),
                     });
                 } else {
                     lock(&inner.state).status.last_error = None;

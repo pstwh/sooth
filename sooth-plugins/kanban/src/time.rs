@@ -9,6 +9,8 @@ use sooth_api::{Host, icons, widgets};
 use sooth_recordings::Session;
 use sooth_time::{Active, Period};
 
+use crate::i18n::{t, tn};
+
 const REFRESH: Duration = Duration::from_secs(5);
 
 pub struct TimeState {
@@ -174,7 +176,7 @@ pub fn detail_sheet(
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(title).font(theme::bold(18.0)).color(palette.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::icon_button(ui, icons::X, "Fechar").clicked() {
+                            if widgets::icon_button(ui, icons::X, t("kanban.time.close")).clicked() {
                                 action = Some(DetailAction::Close);
                             }
                         });
@@ -201,14 +203,14 @@ pub fn detail_sheet(
                                     };
                                     ui.label(RichText::new(headline).font(theme::bold(20.0)).color(palette.text));
                                     ui.label(
-                                        RichText::new(format!("{} períodos", periods.len()))
+                                        RichText::new(tn("kanban.time.periods", periods.len() as u64, &[]))
                                             .font(theme::regular(11.5))
                                             .color(palette.text_secondary),
                                     );
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if active {
-                                        if widgets::Button::primary("Parar")
+                                        if widgets::Button::primary(t("kanban.time.stop"))
                                             .icon(icons::STOP)
                                             .tint(palette.red)
                                             .show(ui)
@@ -216,7 +218,11 @@ pub fn detail_sheet(
                                         {
                                             action = Some(DetailAction::Stop);
                                         }
-                                    } else if widgets::Button::primary("Iniciar").icon(icons::PLAY).show(ui).clicked() {
+                                    } else if widgets::Button::primary(t("kanban.time.start"))
+                                        .icon(icons::PLAY)
+                                        .show(ui)
+                                        .clicked()
+                                    {
                                         action = Some(DetailAction::Start);
                                     }
                                 });
@@ -224,7 +230,7 @@ pub fn detail_sheet(
                         });
                     ui.add_space(12.0);
                     if !recordings.is_empty() {
-                        widgets::section_title(ui, "Gravações");
+                        widgets::section_title(ui, t("kanban.time.recordings"));
                         for session in &recordings {
                             let response = ui
                                 .add(
@@ -242,9 +248,9 @@ pub fn detail_sheet(
                         }
                         ui.add_space(10.0);
                     }
-                    widgets::section_title(ui, "Tempo");
+                    widgets::section_title(ui, t("kanban.time.time"));
                     if periods.is_empty() {
-                        ui.label(RichText::new("Nenhum período registrado.").color(palette.text_tertiary));
+                        ui.label(RichText::new(t("kanban.time.no_periods")).color(palette.text_tertiary));
                     }
                     ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                         for period in periods.iter().rev() {
@@ -253,7 +259,7 @@ pub fn detail_sheet(
                             };
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(start.format("%d/%m/%Y").to_string())
+                                    RichText::new(start.format(t("kanban.time.date_format")).to_string())
                                         .font(theme::mono(12.0))
                                         .color(palette.text_secondary),
                                 );

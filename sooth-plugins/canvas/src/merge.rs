@@ -1,6 +1,7 @@
 use serde_json::{Map, Value};
 use sooth_api::MergeOutcome;
 
+use crate::i18n::{tf, tn};
 use crate::model::Canvas;
 
 type Items = Vec<Map<String, Value>>;
@@ -28,26 +29,26 @@ impl Stats {
     }
 
     pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} itens iguais", self.same)];
+        let mut parts = vec![tn("canvas.merge.same", self.same as u64, &[])];
         if self.ours_only > 0 {
-            parts.push(format!("{} só na sua versão", self.ours_only));
+            parts.push(tf("canvas.merge.ours_only", &[("count", &self.ours_only)]));
         }
         if self.theirs_only > 0 {
-            parts.push(format!("{} só na remota", self.theirs_only));
+            parts.push(tf("canvas.merge.theirs_only", &[("count", &self.theirs_only)]));
         }
         if self.theirs_changed > 0 {
-            parts.push(format!("{} alterados na remota", self.theirs_changed));
+            parts.push(tn("canvas.merge.theirs_changed", self.theirs_changed as u64, &[]));
         }
         if self.kept_ours > 0 {
-            parts.push(format!("{} alterados por você (ficou a sua versão)", self.kept_ours));
+            parts.push(tn("canvas.merge.kept_ours", self.kept_ours as u64, &[]));
         }
         if self.removed > 0 {
-            parts.push(format!("{} apagados", self.removed));
+            parts.push(tn("canvas.merge.removed", self.removed as u64, &[]));
         }
         if self.dropped_edges > 0 {
-            parts.push(format!("{} conexões sem cartão removidas", self.dropped_edges));
+            parts.push(tn("canvas.merge.dropped_edges", self.dropped_edges as u64, &[]));
         }
-        format!("Mesclado: {}", parts.join(", "))
+        tf("canvas.merge.summary", &[("parts", &parts.join(", "))])
     }
 }
 
@@ -144,8 +145,10 @@ pub fn merge_canvas(base: Option<&Canvas>, ours: &Canvas, theirs: &Canvas) -> (C
 }
 
 pub fn merge_bytes(base: Option<&[u8]>, ours: &[u8], theirs: &[u8]) -> Result<MergeOutcome, String> {
-    let ours = Canvas::parse(&String::from_utf8_lossy(ours)).map_err(|e| format!("Sua versão: {e}"))?;
-    let theirs = Canvas::parse(&String::from_utf8_lossy(theirs)).map_err(|e| format!("Versão remota: {e}"))?;
+    let ours =
+        Canvas::parse(&String::from_utf8_lossy(ours)).map_err(|e| tf("canvas.merge.ours_invalid", &[("error", &e)]))?;
+    let theirs = Canvas::parse(&String::from_utf8_lossy(theirs))
+        .map_err(|e| tf("canvas.merge.theirs_invalid", &[("error", &e)]))?;
     let base = base.and_then(|b| Canvas::parse(&String::from_utf8_lossy(b)).ok());
     let (merged, stats) = merge_canvas(base.as_ref(), &ours, &theirs);
     Ok(MergeOutcome {

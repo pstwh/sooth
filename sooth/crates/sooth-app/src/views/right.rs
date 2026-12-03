@@ -3,6 +3,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::{App, RightPanel};
+use crate::i18n::t;
 use crate::plugins::HostAction;
 use crate::workspace::TabKind;
 
@@ -42,10 +43,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
 fn tabs(app: &mut App, ui: &mut Ui) {
     let mut items: Vec<(RightPanel, String, String)> = vec![
-        (RightPanel::Assistant, icons::SPARKLE.into(), "Assistente".into()),
-        (RightPanel::Backlinks, icons::LINK.into(), "Menções".into()),
-        (RightPanel::Outline, icons::LIST_BULLETS.into(), "Estrutura".into()),
-        (RightPanel::Graph, icons::GRAPH.into(), "Grafo local".into()),
+        (
+            RightPanel::Assistant,
+            icons::SPARKLE.into(),
+            t("right.assistant").into(),
+        ),
+        (RightPanel::Backlinks, icons::LINK.into(), t("right.backlinks").into()),
+        (
+            RightPanel::Outline,
+            icons::LIST_BULLETS.into(),
+            t("right.outline").into(),
+        ),
+        (RightPanel::Graph, icons::GRAPH.into(), t("right.local_graph").into()),
     ];
     for (index, panel) in app.plugins.all_panels() {
         items.push((
@@ -92,7 +101,7 @@ fn snippet(content: &str, line: usize) -> String {
 fn backlinks(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let Some(path) = app.active_path() else {
-        widgets::empty_state(ui, icons::LINK, "Nenhuma nota aberta", "");
+        widgets::empty_state(ui, icons::LINK, t("right.no_note_open"), "");
         return;
     };
     let Some(vault) = &app.vault else {
@@ -109,10 +118,10 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             let mut sources: Vec<String> = backlinks.iter().map(|b| b.source.clone()).collect();
             sources.dedup();
-            title(ui, "Menções com link", Some(sources.len()));
+            title(ui, t("right.linked_mentions"), Some(sources.len()));
             if sources.is_empty() {
                 ui.label(
-                    RichText::new("Nenhuma nota aponta para esta.")
+                    RichText::new(t("right.no_backlinks"))
                         .font(theme::regular(12.0))
                         .color(palette.text_tertiary),
                 );
@@ -143,7 +152,7 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                title(ui, "Menções sem link", None);
+                title(ui, t("right.unlinked_mentions"), None);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::toggle(ui, &mut show_unlinked);
                 });
@@ -152,7 +161,7 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
                 let mentions = vault.unlinked_mentions(&path, 40);
                 if mentions.is_empty() {
                     ui.label(
-                        RichText::new("Nada encontrado.")
+                        RichText::new(t("right.nothing_found"))
                             .font(theme::regular(12.0))
                             .color(palette.text_tertiary),
                     );
@@ -186,7 +195,7 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
                 .iter()
                 .filter(|(l, r)| r.is_none() && !l.target.is_empty())
                 .collect();
-            title(ui, "Links de saída", Some(resolved.len()));
+            title(ui, t("right.outgoing_links"), Some(resolved.len()));
             let mut seen = std::collections::HashSet::new();
             for (link, target) in resolved {
                 let Some(target) = target else {
@@ -212,7 +221,7 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
             }
             if !unresolved.is_empty() {
                 ui.add_space(6.0);
-                title(ui, "Ainda não criadas", Some(unresolved.len()));
+                title(ui, t("right.not_created_yet"), Some(unresolved.len()));
                 for (link, _) in unresolved {
                     if !seen.insert(link.target.clone()) {
                         continue;
@@ -228,13 +237,16 @@ fn backlinks(app: &mut App, ui: &mut Ui) {
             }
             if let Some(note) = vault.notes.get(&path) {
                 ui.add_space(10.0);
-                title(ui, "Informações", None);
+                title(ui, t("right.info"), None);
                 let words = note.content.split_whitespace().count();
                 let info = [
-                    ("Palavras", words.to_string()),
-                    ("Caracteres", note.content.chars().count().to_string()),
-                    ("Tarefas", format!("{}/{}", note.meta.tasks_done, note.meta.tasks_total)),
-                    ("Tags", note.meta.tag_names().join(", ")),
+                    (t("right.words"), words.to_string()),
+                    (t("right.characters"), note.content.chars().count().to_string()),
+                    (
+                        t("right.tasks"),
+                        format!("{}/{}", note.meta.tasks_done, note.meta.tasks_total),
+                    ),
+                    (t("right.tags"), note.meta.tag_names().join(", ")),
                 ];
                 for (label, value) in info {
                     if value.is_empty() {
@@ -337,7 +349,7 @@ static OUTLINES: crate::memo::SharedCache<Headings> =
 fn outline(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let Some(path) = app.active_path() else {
-        widgets::empty_state(ui, icons::LIST_BULLETS, "Nenhuma nota aberta", "");
+        widgets::empty_state(ui, icons::LIST_BULLETS, t("right.no_note_open"), "");
         return;
     };
     let headings = match app.tabs.get(app.active).map(|t| &t.kind) {
@@ -358,7 +370,7 @@ fn outline(app: &mut App, ui: &mut Ui) {
         _ => 0,
     };
     let active_heading = headings.iter().rposition(|h| h.line <= current_line);
-    title(ui, "Estrutura", Some(headings.len()));
+    title(ui, t("right.outline"), Some(headings.len()));
     let mut target = None;
     ScrollArea::vertical()
         .id_salt("outline")
@@ -366,7 +378,7 @@ fn outline(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| {
             if headings.is_empty() {
                 ui.label(
-                    RichText::new("Sem títulos nesta nota.")
+                    RichText::new(t("right.no_headings"))
                         .font(theme::regular(12.0))
                         .color(palette.text_tertiary),
                 );

@@ -1,4 +1,5 @@
 pub mod board;
+mod i18n;
 pub mod merge;
 pub mod model;
 pub mod time;
@@ -17,6 +18,7 @@ use sooth_api::{
 };
 
 use crate::board::BoardView;
+use crate::i18n::{t, tf, tn};
 use crate::model::Board;
 
 pub const NEW_COMMAND: &str = "kanban:new";
@@ -30,7 +32,12 @@ pub struct KanbanPlugin {
 sooth_api::export_plugin!(KanbanPlugin::default());
 
 pub fn new_board_text() -> String {
-    Board::new_board(&[("A fazer", false), ("Fazendo", false), ("Feito", true)]).serialize()
+    Board::new_board(&[
+        (t("kanban.lane_todo"), false),
+        (t("kanban.lane_doing"), false),
+        (t("kanban.lane_done"), true),
+    ])
+    .serialize()
 }
 
 impl KanbanPlugin {
@@ -39,11 +46,11 @@ impl KanbanPlugin {
             .folder
             .clone()
             .unwrap_or_else(|| host.new_note_folder(context.file.as_deref()));
-        let path = host.unique_path(&folder, "Sem título kanban", "md");
+        let path = host.unique_path(&folder, t("kanban.untitled_board"), "md");
         match host.write(&path, new_board_text().as_bytes()) {
             Ok(()) => Some(path),
             Err(err) => {
-                host.error(&format!("Não foi possível criar o quadro: {err}"));
+                host.error(&tf("kanban.create_failed", &[("error", &err)]));
                 None
             }
         }
@@ -78,7 +85,7 @@ fn preview_ui(ui: &mut Ui, board: &Board, title: &str, width: f32) -> egui::Resp
                 );
                 ui.label(RichText::new(title).font(theme::semibold(13.0)).color(palette.text));
                 ui.label(
-                    RichText::new(format!("{} cartões", board.total_cards()))
+                    RichText::new(tn("kanban.cards", board.total_cards() as u64, &[]))
                         .font(theme::regular(11.5))
                         .color(palette.text_tertiary),
                 );
@@ -154,7 +161,7 @@ impl Plugin for KanbanPlugin {
             id: "kanban".into(),
             name: "Kanban".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Quadros kanban em markdown, compatíveis com o plugin Kanban do Obsidian".into(),
+            description: t("kanban.description").into(),
             author: "sooth".into(),
         }
     }
@@ -173,7 +180,7 @@ impl Plugin for KanbanPlugin {
         match BoardView::open(path, host) {
             Ok(view) => Some(Box::new(view)),
             Err(err) => {
-                host.error(&format!("Não foi possível abrir o quadro: {err}"));
+                host.error(&tf("kanban.open_failed", &[("error", &err)]));
                 None
             }
         }
@@ -182,7 +189,7 @@ impl Plugin for KanbanPlugin {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             id: NEW_COMMAND.into(),
-            name: "Novo quadro kanban".into(),
+            name: t("kanban.new_board").into(),
             icon: icons::KANBAN.into(),
             shortcut: None,
             in_new_menu: true,
@@ -268,8 +275,8 @@ mod tests {
     #[test]
     fn new_board_is_a_kanban_note() {
         let text = new_board_text();
-        assert!(text.starts_with("---\n\nkanban-plugin: board\n\n---\n\n## A fazer\n\n\n\n## Fazendo"));
-        assert!(text.contains("## Feito\n\n**Complete**\n\n\n"));
+        assert!(text.starts_with("---\n\nkanban-plugin: board\n\n---\n\n## To do\n\n\n\n## Doing"));
+        assert!(text.contains("## Done\n\n**Complete**\n\n\n"));
         assert!(model::has_kanban_frontmatter(&text));
     }
 }

@@ -12,6 +12,7 @@ use sooth_vault::{FileKind, Vault};
 
 use crate::app::{App, LeftPanel};
 use crate::commands;
+use crate::i18n::{t, tf, tn};
 use crate::services::recording::Origin;
 use crate::services::sync::Operation;
 use crate::views::dialogs::Dialog;
@@ -73,7 +74,7 @@ pub fn left(app: &mut App, ui: &mut Ui) {
         }))
         .show(ui, |ui| {
             ui.add_space(6.0);
-            if search_pill(ui, "Buscar notas", "Ctrl O") {
+            if search_pill(ui, t("sidebar.search_notes"), "Ctrl O") {
                 let ctx = ui.ctx().clone();
                 commands::run(app, &ctx, "switcher");
             }
@@ -150,11 +151,11 @@ fn search_pill(ui: &mut Ui, label: &str, keys: &str) -> bool {
 
 fn panel_tabs(app: &mut App, ui: &mut Ui) {
     let tabs = [
-        (LeftPanel::Files, icons::FOLDER, "Arquivos"),
-        (LeftPanel::Search, icons::MAGNIFYING_GLASS, "Busca"),
-        (LeftPanel::Bookmarks, icons::BOOKMARK_SIMPLE, "Favoritos"),
-        (LeftPanel::Tags, icons::HASH, "Tags"),
-        (LeftPanel::Git, icons::GIT_BRANCH, "Git"),
+        (LeftPanel::Files, icons::FOLDER, t("sidebar.files")),
+        (LeftPanel::Search, icons::MAGNIFYING_GLASS, t("sidebar.search")),
+        (LeftPanel::Bookmarks, icons::BOOKMARK_SIMPLE, t("sidebar.bookmarks")),
+        (LeftPanel::Tags, icons::HASH, t("sidebar.tags")),
+        (LeftPanel::Git, icons::GIT_BRANCH, t("sidebar.git")),
     ];
     let git_dirty = app.sync_ui.status.as_ref().is_some_and(|s| !s.changes.is_empty());
     let specs: Vec<(&str, &str, bool)> = tabs
@@ -257,25 +258,18 @@ fn explorer(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let mut actions: Vec<TreeAction> = Vec::new();
     let ctx = ui.ctx().clone();
-    section_header(ui, "Arquivos", |ui| {
+    section_header(ui, t("sidebar.files"), |ui| {
         if app.rescanning {
             let (rect, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
             egui::Spinner::new()
                 .size(12.0)
                 .color(palette.text_tertiary)
                 .paint_at(ui, egui::Rect::from_center_size(rect.center(), vec2(12.0, 12.0)));
-        } else if widgets::icon_button_ex(
-            ui,
-            icons::ARROW_CLOCKWISE,
-            "Atualizar (recarrega os arquivos do disco)",
-            22.0,
-            None,
-        )
-        .clicked()
+        } else if widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, t("sidebar.refresh_files"), 22.0, None).clicked()
         {
             app.refresh_vault();
         }
-        if widgets::icon_button_ex(ui, icons::ARROWS_DOWN_UP, "Ordenar", 22.0, None).clicked() {
+        if widgets::icon_button_ex(ui, icons::ARROWS_DOWN_UP, t("sidebar.sort"), 22.0, None).clicked() {
             app.settings.sort_mode = match app.settings.sort_mode.as_str() {
                 "name" => "name-desc",
                 "name-desc" => "modified",
@@ -284,21 +278,21 @@ fn explorer(app: &mut App, ui: &mut Ui) {
             }
             .into();
             let label = match app.settings.sort_mode.as_str() {
-                "name-desc" => "Ordenar: nome (Z-A)",
-                "modified" => "Ordenar: modificados recentemente",
-                "created" => "Ordenar: criados recentemente",
-                _ => "Ordenar: nome (A-Z)",
+                "name-desc" => t("sidebar.sort_name_desc"),
+                "modified" => t("sidebar.sort_modified"),
+                "created" => t("sidebar.sort_created"),
+                _ => t("sidebar.sort_name"),
             };
             app.notify(label);
             app.save_settings();
         }
-        if widgets::icon_button_ex(ui, icons::CARET_DOUBLE_LEFT, "Recolher tudo", 22.0, None).clicked() {
+        if widgets::icon_button_ex(ui, icons::CARET_DOUBLE_LEFT, t("sidebar.collapse_all"), 22.0, None).clicked() {
             app.explorer.expanded.clear();
         }
-        if widgets::icon_button_ex(ui, icons::FOLDER_PLUS, "Nova pasta", 22.0, None).clicked() {
+        if widgets::icon_button_ex(ui, icons::FOLDER_PLUS, t("sidebar.new_folder"), 22.0, None).clicked() {
             commands::run(app, &ctx, "new-folder");
         }
-        if widgets::icon_button_ex(ui, icons::NOTE_PENCIL, "Nova nota (Ctrl+N)", 22.0, None).clicked() {
+        if widgets::icon_button_ex(ui, icons::NOTE_PENCIL, t("sidebar.new_note_shortcut"), 22.0, None).clicked() {
             let folder = app.explorer.selected_folder(app.vault.as_ref());
             actions.push(TreeAction::NewNote(folder.unwrap_or_default()));
         }
@@ -348,13 +342,13 @@ fn explorer(app: &mut App, ui: &mut Ui) {
                     .rect_stroke(rest, 6, Stroke::new(1.0, palette.accent), egui::StrokeKind::Inside);
             }
             egui::Popup::context_menu(&response).show(|ui| {
-                if widgets::menu_item(ui, icons::NOTE_PENCIL, "Nova nota", false) {
+                if widgets::menu_item(ui, icons::NOTE_PENCIL, t("sidebar.new_note"), false) {
                     actions.push(TreeAction::NewNote(String::new()));
                 }
-                if widgets::menu_item(ui, icons::FOLDER_PLUS, "Nova pasta", false) {
+                if widgets::menu_item(ui, icons::FOLDER_PLUS, t("sidebar.new_folder"), false) {
                     actions.push(TreeAction::Dialog(Dialog::NewFolder {
                         parent: Some(String::new()),
-                        name: "Nova pasta".into(),
+                        name: t("sidebar.new_folder_default_name").into(),
                     }));
                 }
                 for (plugin, command) in &new_menu {
@@ -611,18 +605,18 @@ fn row(ui: &mut Ui, path: &str, depth: usize, is_folder: bool, open: bool, cx: &
         .iter()
         .any(|b| b.get("path").and_then(|p| p.as_str()) == Some(path));
     egui::Popup::context_menu(&response).show(|ui| {
-        if widgets::menu_item(ui, icons::SPARKLE, "Falar sobre isso no assistente", false) {
+        if widgets::menu_item(ui, icons::SPARKLE, t("sidebar.ask_assistant"), false) {
             cx.actions.push(TreeAction::Mention(path.to_string(), is_folder));
         }
         ui.separator();
         if is_folder {
-            if widgets::menu_item(ui, icons::NOTE_PENCIL, "Nova nota", false) {
+            if widgets::menu_item(ui, icons::NOTE_PENCIL, t("sidebar.new_note"), false) {
                 cx.actions.push(TreeAction::NewNote(path.to_string()));
             }
-            if widgets::menu_item(ui, icons::FOLDER_PLUS, "Nova pasta", false) {
+            if widgets::menu_item(ui, icons::FOLDER_PLUS, t("sidebar.new_folder"), false) {
                 cx.actions.push(TreeAction::Dialog(Dialog::NewFolder {
                     parent: Some(path.to_string()),
-                    name: "Nova pasta".into(),
+                    name: t("sidebar.new_folder_default_name").into(),
                 }));
             }
             for (plugin, command) in cx.new_menu {
@@ -633,13 +627,13 @@ fn row(ui: &mut Ui, path: &str, depth: usize, is_folder: bool, open: bool, cx: &
             }
             ui.separator();
         } else {
-            if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, "Abrir em nova aba", false) {
+            if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, t("sidebar.open_new_tab"), false) {
                 cx.actions.push(TreeAction::Open(path.to_string(), true));
             }
             if path.ends_with(".md")
                 && cx.vault.notes.get(path).is_some_and(|n| n.meta.frontmatter.is_some())
                 && path.contains(".excalidraw")
-                && widgets::menu_item(ui, icons::FILE_TEXT, "Abrir como markdown", false)
+                && widgets::menu_item(ui, icons::FILE_TEXT, t("sidebar.open_as_markdown"), false)
             {
                 cx.actions.push(TreeAction::OpenMarkdown(path.to_string()));
             }
@@ -647,19 +641,19 @@ fn row(ui: &mut Ui, path: &str, depth: usize, is_folder: bool, open: bool, cx: &
                 ui,
                 icons::BOOKMARK_SIMPLE,
                 if bookmarked {
-                    "Remover dos favoritos"
+                    t("sidebar.remove_bookmark")
                 } else {
-                    "Favoritar"
+                    t("sidebar.bookmark")
                 },
                 false,
             ) {
                 cx.actions.push(TreeAction::Bookmark(path.to_string()));
             }
-            if widgets::menu_item(ui, icons::CLOCK, "Histórico de versões", false) {
+            if widgets::menu_item(ui, icons::CLOCK, t("sidebar.version_history"), false) {
                 cx.actions.push(TreeAction::History(path.to_string()));
             }
         }
-        if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Renomear", false) {
+        if widgets::menu_item(ui, icons::PENCIL_SIMPLE, t("sidebar.rename"), false) {
             let name = sooth_vault::name_of(path).to_string();
             let name = if is_folder {
                 name
@@ -671,25 +665,25 @@ fn row(ui: &mut Ui, path: &str, depth: usize, is_folder: bool, open: bool, cx: &
                 name,
             }));
         }
-        if widgets::menu_item(ui, icons::FOLDER_OPEN, "Mover para…", false) {
+        if widgets::menu_item(ui, icons::FOLDER_OPEN, t("sidebar.move_to"), false) {
             cx.actions
                 .push(TreeAction::Palette(PaletteState::move_file(path.to_string())));
         }
         if !is_folder
             && path.ends_with(".md")
             && !path.ends_with(".excalidraw.md")
-            && widgets::menu_item(ui, icons::FILE_PDF, "Exportar PDF…", false)
+            && widgets::menu_item(ui, icons::FILE_PDF, t("sidebar.export_pdf"), false)
         {
             cx.actions.push(TreeAction::ExportPdf(path.to_string()));
         }
-        if widgets::menu_item(ui, icons::COPY, "Copiar caminho", false) {
+        if widgets::menu_item(ui, icons::COPY, t("sidebar.copy_path"), false) {
             ui.ctx().copy_text(path.to_string());
         }
-        if widgets::menu_item(ui, icons::ARROW_UP_RIGHT, "Mostrar no gerenciador de arquivos", false) {
+        if widgets::menu_item(ui, icons::ARROW_UP_RIGHT, t("sidebar.reveal"), false) {
             cx.actions.push(TreeAction::Reveal(path.to_string()));
         }
         ui.separator();
-        if widgets::menu_item(ui, icons::TRASH, "Apagar", true) {
+        if widgets::menu_item(ui, icons::TRASH, t("sidebar.delete"), true) {
             cx.actions
                 .push(TreeAction::Dialog(Dialog::ConfirmDelete(path.to_string())));
         }
@@ -740,12 +734,12 @@ fn highlight_job(text: &str, ranges: &[(usize, usize)], palette: &Palette) -> eg
 
 fn search(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    section_header(ui, "Busca", |_| {});
+    section_header(ui, t("sidebar.search"), |_| {});
     let response = widgets::search_field(
         ui,
         "global-search",
         &mut app.search.query,
-        "Buscar… tag:#x path:pasta",
+        t("sidebar.search_hint"),
         ui.available_width(),
     );
     if app.search.focus {
@@ -776,14 +770,18 @@ fn search(app: &mut App, ui: &mut Ui) {
         let total: usize = app.search.results.iter().map(|h| h.total.max(1)).sum();
         if !app.search.searched.is_empty() {
             ui.label(
-                RichText::new(format!("{} notas · {total} resultados", app.search.results.len()))
-                    .font(theme::regular(11.5))
-                    .color(palette.text_tertiary),
+                RichText::new(tf(
+                    "sidebar.search_stats",
+                    &[("notes", &app.search.results.len()), ("results", &total)],
+                ))
+                .font(theme::regular(11.5))
+                .color(palette.text_tertiary),
             );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !app.search.query.is_empty()
-                && widgets::icon_button_ex(ui, icons::BOOKMARK_SIMPLE, "Favoritar busca", 20.0, None).clicked()
+                && widgets::icon_button_ex(ui, icons::BOOKMARK_SIMPLE, t("sidebar.bookmark_search"), 20.0, None)
+                    .clicked()
                 && let Some(vault) = &app.vault
             {
                 let bookmark = Bookmark::Search {
@@ -804,7 +802,7 @@ fn search(app: &mut App, ui: &mut Ui) {
             if app.search.searched.is_empty() {
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Use aspas para frases, -palavra para excluir, tag:#tag, path:pasta, file:nome.")
+                    RichText::new(t("sidebar.search_help"))
                         .font(theme::regular(11.5))
                         .color(palette.text_tertiary),
                 );
@@ -906,9 +904,9 @@ fn search(app: &mut App, ui: &mut Ui) {
 
 fn bookmarks(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    section_header(ui, "Favoritos", |ui| {
+    section_header(ui, t("sidebar.bookmarks"), |ui| {
         if let Some(path) = app.active_path()
-            && widgets::icon_button_ex(ui, icons::PLUS, "Favoritar nota atual", 22.0, None).clicked()
+            && widgets::icon_button_ex(ui, icons::PLUS, t("sidebar.bookmark_current"), 22.0, None).clicked()
         {
             app.toggle_bookmark(&path);
         }
@@ -923,8 +921,8 @@ fn bookmarks(app: &mut App, ui: &mut Ui) {
                 widgets::empty_state(
                     ui,
                     icons::BOOKMARK_SIMPLE,
-                    "Sem favoritos",
-                    "Favorite notas pelo menu ⋯ da nota.",
+                    t("sidebar.no_bookmarks"),
+                    t("sidebar.no_bookmarks_hint"),
                 );
             }
             for (index, value) in app.bookmarks.iter().enumerate() {
@@ -999,7 +997,11 @@ fn bookmark_row(
     ui.painter().text(
         pos2(x + 20.0, rect.center().y),
         Align2::LEFT_CENTER,
-        if title.is_empty() { "Grafo".to_string() } else { title },
+        if title.is_empty() {
+            t("sidebar.graph_bookmark").to_string()
+        } else {
+            title
+        },
         theme::regular(13.0),
         palette.text,
     );
@@ -1011,7 +1013,7 @@ fn bookmark_row(
         ));
     }
     egui::Popup::context_menu(&response).show(|ui| {
-        if depth == 0 && widgets::menu_item(ui, icons::TRASH, "Remover dos favoritos", true) {
+        if depth == 0 && widgets::menu_item(ui, icons::TRASH, t("sidebar.remove_bookmark"), true) {
             remove();
         }
     });
@@ -1024,7 +1026,7 @@ fn bookmark_row(
 
 fn tags(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    section_header(ui, "Tags", |_| {});
+    section_header(ui, t("sidebar.tags"), |_| {});
     let Some(vault) = &app.vault else {
         return;
     };
@@ -1035,12 +1037,7 @@ fn tags(app: &mut App, ui: &mut Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if counts.is_empty() {
-                widgets::empty_state(
-                    ui,
-                    icons::HASH,
-                    "Nenhuma tag",
-                    "Use #tag nas notas ou tags: no frontmatter.",
-                );
+                widgets::empty_state(ui, icons::HASH, t("sidebar.no_tags"), t("sidebar.no_tags_hint"));
             }
             let mut sorted: Vec<(&String, &usize)> = counts.iter().collect();
             sorted.sort_by_key(|a| a.0.to_lowercase());
@@ -1130,13 +1127,14 @@ fn timer_panel(app: &mut App, ui: &mut Ui) {
                             .truncate()
                             .sense(egui::Sense::click()),
                         )
-                        .on_hover_text(format!("Abrir {}", active.board));
+                        .on_hover_text(tf("sidebar.open_board", &[("name", &active.board)]));
                     if response.clicked() {
                         open = true;
                     }
                 },
                 |ui| {
-                    if widgets::icon_button_ex(ui, icons::STOP, "Parar o cronômetro", 22.0, Some(palette.red)).clicked()
+                    if widgets::icon_button_ex(ui, icons::STOP, t("sidebar.stop_timer"), 22.0, Some(palette.red))
+                        .clicked()
                     {
                         stop = true;
                     }
@@ -1157,7 +1155,7 @@ fn timer_panel(app: &mut App, ui: &mut Ui) {
     ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
     if stop {
         if let Err(err) = sooth_time::stop(&root) {
-            app.error(format!("Não foi possível parar o cronômetro: {err}"));
+            app.error(tf("sidebar.stop_timer_failed", &[("error", &err)]));
         }
         ui.data_mut(|d| d.remove::<(f64, Option<sooth_time::Active>)>(id));
     }
@@ -1180,17 +1178,17 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(12.0));
                     let text = if status.local_starting {
-                        "Subindo o modelo local…".to_string()
+                        t("sidebar.starting_local_model").to_string()
                     } else if let Some(id) = sooth_recordings::id_from_url(current) {
                         let when = app
                             .media
                             .session(&id)
                             .and_then(|s| s.started())
-                            .map(|d| d.format("%d/%m %H:%M").to_string())
+                            .map(|d| d.format(t("sidebar.recording_date_format")).to_string())
                             .unwrap_or(id);
-                        format!("Transcrevendo a gravação {when}")
+                        tf("sidebar.transcribing_recording", &[("when", &when)])
                     } else {
-                        format!("Transcrevendo {}", sooth_vault::name_of(current))
+                        tf("sidebar.transcribing_file", &[("name", &sooth_vault::name_of(current))])
                     };
                     ui.add(
                         egui::Label::new(
@@ -1213,7 +1211,7 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
         .target_note
         .as_deref()
         .map(|p| sooth_vault::stem_of(p).to_string())
-        .unwrap_or_else(|| "nova nota de reunião".to_string());
+        .unwrap_or_else(|| t("sidebar.new_meeting_note").to_string());
     let mut action = None;
     Frame::new()
         .fill(palette.red_soft)
@@ -1229,9 +1227,9 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                     widgets::pulsing_dot(ui, palette.red, 4.0);
                 }
                 let label = match (paused, snapshot.origin) {
-                    (true, _) => "Pausada",
-                    (false, Some(Origin::Auto)) => "Gravando · auto",
-                    _ => "Gravando",
+                    (true, _) => t("sidebar.recording_paused"),
+                    (false, Some(Origin::Auto)) => t("sidebar.recording_auto"),
+                    _ => t("sidebar.recording"),
                 };
                 ui.label(RichText::new(label).font(theme::semibold(12.5)).color(palette.red));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1263,14 +1261,14 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                     let text = match screen {
                         sooth_screen::Status::Starting => format!("{} …", icons::MONITOR),
                         sooth_screen::Status::Capturing { saved } => format!("{} {saved}", icons::MONITOR),
-                        sooth_screen::Status::Stopped => format!("{} parada", icons::MONITOR),
+                        sooth_screen::Status::Stopped => tf("sidebar.screen_stopped", &[("icon", &icons::MONITOR)]),
                     };
                     ui.label(
                         RichText::new(text)
                             .font(theme::regular(11.5))
                             .color(palette.text_secondary),
                     )
-                    .on_hover_text("Telas capturadas nesta gravação");
+                    .on_hover_text(t("sidebar.screens_captured"));
                 }
             });
             ui.add(
@@ -1290,13 +1288,25 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                     30.0,
                     palette.surface,
                     palette.text,
-                    if paused { "Retomar" } else { "Pausar" },
+                    if paused {
+                        t("sidebar.resume")
+                    } else {
+                        t("sidebar.pause")
+                    },
                 )
                 .clicked()
                 {
                     action = Some(if paused { "resume" } else { "pause" });
                 }
-                if widgets::round_button(ui, icons::STOP, 30.0, palette.red, Color32::WHITE, "Parar e salvar").clicked()
+                if widgets::round_button(
+                    ui,
+                    icons::STOP,
+                    30.0,
+                    palette.red,
+                    Color32::WHITE,
+                    t("sidebar.stop_and_save"),
+                )
+                .clicked()
                 {
                     action = Some("stop");
                 }
@@ -1306,15 +1316,21 @@ fn recording_panel(app: &mut App, ui: &mut Ui) {
                     30.0,
                     palette.surface,
                     palette.text,
-                    "Marcador (Ctrl+Shift+K)",
+                    t("sidebar.marker"),
                 )
                 .clicked()
                 {
                     action = Some("marker");
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button_ex(ui, icons::TRASH, "Descartar gravação", 26.0, Some(palette.red))
-                        .clicked()
+                    if widgets::icon_button_ex(
+                        ui,
+                        icons::TRASH,
+                        t("sidebar.discard_recording"),
+                        26.0,
+                        Some(palette.red),
+                    )
+                    .clicked()
                     {
                         action = Some("discard");
                     }
@@ -1355,22 +1371,23 @@ fn sync_line(app: &mut App, ui: &mut Ui) {
         .to_uppercase();
     let initials = if initials.is_empty() { "T".to_string() } else { initials };
     let detail = if !app.sync_ui.is_repo {
-        "sem sincronização".to_string()
+        t("sidebar.no_sync").to_string()
     } else if !app.sync_ui.conflicts.is_empty() {
-        format!("{} conflito(s)", app.sync_ui.conflicts.len())
+        tn("sidebar.conflicts", app.sync_ui.conflicts.len() as u64, &[])
     } else {
         let status = app.sync_ui.status.as_ref();
-        let mut text = status.map(|s| s.branch.clone()).unwrap_or_else(|| "git".into());
+        let branch = status.map(|s| s.branch.clone()).unwrap_or_else(|| "git".into());
         let changes = status.map(|s| s.changes.len()).unwrap_or(0);
         if changes > 0 {
-            text.push_str(&format!(
-                " · {changes} alteraç{}",
-                if changes == 1 { "ão" } else { "ões" }
-            ));
+            tn("sidebar.branch_changes", changes as u64, &[("branch", &branch)])
         } else if let Some(at) = app.sync_ui.last_sync {
-            text.push_str(&format!(" · sincronizado {}", at.format("%H:%M")));
+            tf(
+                "sidebar.branch_synced",
+                &[("branch", &branch), ("time", &at.format(t("sidebar.time_format")))],
+            )
+        } else {
+            branch
         }
-        text
     };
     let mut open_git = false;
     let mut sync = false;
@@ -1415,7 +1432,7 @@ fn sync_line(app: &mut App, ui: &mut Ui) {
             .response;
         let hover = match &app.sync_ui.last_error {
             Some(err) => err.clone(),
-            None => "Trocar de cofre e controle de versão".to_string(),
+            None => t("sidebar.switch_vault_tooltip").to_string(),
         };
         let footer = text
             .union(avatar_response)
@@ -1437,20 +1454,22 @@ fn sync_line(app: &mut App, ui: &mut Ui) {
                 }
             }
             ui.separator();
-            if app.sync_ui.is_repo && widgets::menu_item(ui, icons::GIT_BRANCH, "Controle de versão", false) {
+            if app.sync_ui.is_repo && widgets::menu_item(ui, icons::GIT_BRANCH, t("sidebar.version_control"), false) {
                 open_git = true;
             }
-            if widgets::menu_item(ui, icons::FOLDER_OPEN, "Abrir outro cofre…", false)
-                && let Some(folder) = rfd::FileDialog::new().set_title("Abrir pasta como cofre").pick_folder()
+            if widgets::menu_item(ui, icons::FOLDER_OPEN, t("sidebar.open_other_vault"), false)
+                && let Some(folder) = rfd::FileDialog::new()
+                    .set_title(t("sidebar.open_folder_as_vault"))
+                    .pick_folder()
             {
                 app.open_vault(folder);
             }
-            if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, "Abrir pasta do cofre", false)
+            if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, t("sidebar.open_vault_folder"), false)
                 && let Some(vault) = &app.vault
             {
                 crate::media::open_external(&vault.root);
             }
-            if widgets::menu_item(ui, icons::X, "Fechar cofre", false) {
+            if widgets::menu_item(ui, icons::X, t("sidebar.close_vault"), false) {
                 app.close_vault();
             }
         });
@@ -1459,14 +1478,8 @@ fn sync_line(app: &mut App, ui: &mut Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     ui.add(egui::Spinner::new().size(14.0));
-                } else if widgets::icon_button_ex(
-                    ui,
-                    icons::ARROWS_CLOCKWISE,
-                    "Sincronizar agora (Ctrl+Shift+S)",
-                    28.0,
-                    None,
-                )
-                .clicked()
+                } else if widgets::icon_button_ex(ui, icons::ARROWS_CLOCKWISE, t("sidebar.sync_now"), 28.0, None)
+                    .clicked()
                 {
                     sync = true;
                 }

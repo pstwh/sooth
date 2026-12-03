@@ -1,0 +1,11 @@
+[palette]
+open_page = "Abrir {title}"
+recent = "recente"
+create = "Criar \"{name}\""
+placeholder_commands = "Digite um comando…"
+placeholder_files = "Buscar arquivo… (Enter abre, Ctrl+Enter em nova aba, Shift+Enter cria)"
+placeholder_templates = "Escolha um modelo…"
+placeholder_move = "Mover para a pasta…"
+no_templates = "Nenhum modelo. Defina a pasta de modelos em Ajustes > Notas diárias e modelos."
+nothing_found = "Nada encontrado."
+open_note_for_template = "Abra uma nota para inserir o modelo."

@@ -7,6 +7,7 @@ use egui::{Align2, Color32, Sense, TextureHandle, Ui, pos2, vec2};
 use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
+use crate::i18n::{t, tf};
 use crate::services::{AppEvent, Events};
 
 pub enum Slot<T> {
@@ -332,7 +333,7 @@ impl Media {
                 player.play();
                 self.player = Some((key.to_string(), player));
             }
-            Err(err) => self.error = Some(format!("Não foi possível abrir o áudio: {err}")),
+            Err(err) => self.error = Some(tf("media.open_audio_failed", &[("error", &err)])),
         }
     }
 
@@ -358,7 +359,7 @@ impl Media {
         if let Some((_, player)) = &self.player {
             if player.failed() {
                 self.player = None;
-                self.error = Some("Falha ao reproduzir o áudio.".into());
+                self.error = Some(t("media.playback_failed").into());
                 return false;
             }
             return player.is_playing();
@@ -401,7 +402,7 @@ impl Media {
                                 .color(palette.text),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if widgets::Button::new("Abrir no player")
+                            if widgets::Button::new(t("media.open_in_player"))
                                 .icon(icons::ARROW_SQUARE_OUT)
                                 .small()
                                 .show(ui)
@@ -421,7 +422,7 @@ impl Media {
                         30.0,
                         palette.accent,
                         Color32::WHITE,
-                        if playing { "Pausar" } else { "Tocar" },
+                        if playing { t("media.pause") } else { t("media.play") },
                     )
                     .clicked()
                     {

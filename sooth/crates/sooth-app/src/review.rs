@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use sooth_vault::proposals;
 
 use crate::app::App;
+use crate::i18n::{t, tf};
 use crate::plugins::{PROPOSALS, PendingProposal};
 use crate::workspace::TabKind;
 
@@ -56,8 +57,9 @@ impl App {
         }
         for (path, summary) in fresh {
             let name = sooth_vault::stem_of(&path).to_string();
-            self.notify(format!(
-                "O assistente sugeriu mudanças em \"{name}\" ({summary}). Veja a prévia para aprovar."
+            self.notify(tf(
+                "review.assistant_suggested",
+                &[("name", &name), ("summary", &summary)],
             ));
         }
     }
@@ -84,17 +86,17 @@ impl App {
                 let _ = vault.ensure_folder(&parent.to_string_lossy());
             }
             if let Err(err) = vault.write_text(&path, &content) {
-                self.error(format!("Não foi possível aplicar a sugestão: {err}"));
+                self.error(tf("review.apply_failed", &[("error", &err)]));
                 return;
             }
         }
         self.finish_proposal(id);
-        self.notify("Sugestão aplicada");
+        self.notify(t("review.applied"));
     }
 
     pub fn reject_proposal(&mut self, id: &str) {
         self.finish_proposal(id);
-        self.notify("Sugestão descartada");
+        self.notify(t("review.discarded"));
     }
 
     pub fn finish_proposal(&mut self, id: &str) {

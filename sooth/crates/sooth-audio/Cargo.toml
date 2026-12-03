@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sooth-i18n.workspace = true
 oggopus.workspace = true
 thiserror.workspace = true
 
@@ -16,3 +17,6 @@ cpal.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+
+[build-dependencies]
+sooth-i18n.workspace = true

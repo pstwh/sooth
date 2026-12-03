@@ -1,0 +1,6 @@
+[vault]
+file_exists = "já existe um arquivo em {path}"
+invalid_path = "caminho inválido: {path}"
+
+[vault]
+daily_folder = "Diário"

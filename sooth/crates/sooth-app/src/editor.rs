@@ -12,6 +12,7 @@ use sooth_api::{icons, widgets};
 use sooth_vault::Vault;
 use sooth_vault::search::fuzzy_score;
 
+use crate::i18n::t;
 use crate::markdown::highlight::{self, mark_matches, match_positions};
 use crate::markdown::render::{self, Env};
 use crate::media::Media;
@@ -664,53 +665,53 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
             widgets::dot(ui, palette.text_tertiary, 3.0);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let menu = widgets::icon_button(ui, icons::DOTS_THREE, "Mais opções");
+            let menu = widgets::icon_button(ui, icons::DOTS_THREE, t("editor.more_options"));
             egui::Popup::menu(&menu).show(|ui| {
                 if widgets::menu_item(
                     ui,
                     icons::BOOKMARK_SIMPLE,
                     if cx.bookmarked {
-                        "Remover dos favoritos"
+                        t("editor.unbookmark")
                     } else {
-                        "Favoritar"
+                        t("editor.bookmark")
                     },
                     false,
                 ) {
                     cx.requests.push(Request::Bookmark(tab.path.clone()));
                 }
-                if widgets::menu_item(ui, icons::MAGNIFYING_GLASS, "Buscar na nota", false) {
+                if widgets::menu_item(ui, icons::MAGNIFYING_GLASS, t("editor.find_in_note"), false) {
                     tab.find.open = true;
                     tab.find.focus = true;
                 }
-                if widgets::menu_item(ui, icons::GIT_COMMIT, "Histórico de versões", false) {
+                if widgets::menu_item(ui, icons::GIT_COMMIT, t("editor.version_history"), false) {
                     cx.requests.push(Request::History(tab.path.clone()));
                 }
-                if widgets::menu_item(ui, icons::FILE_PDF, "Exportar PDF…", false) {
+                if widgets::menu_item(ui, icons::FILE_PDF, t("editor.export_pdf"), false) {
                     cx.requests.push(Request::ExportPdf(tab.path.clone()));
                 }
-                if widgets::menu_item(ui, icons::COPY, "Copiar caminho", false) {
+                if widgets::menu_item(ui, icons::COPY, t("editor.copy_path"), false) {
                     ui.ctx().copy_text(tab.path.clone());
                 }
-                if widgets::menu_item(ui, icons::LINK_SIMPLE, "Copiar link", false) {
+                if widgets::menu_item(ui, icons::LINK_SIMPLE, t("editor.copy_link"), false) {
                     ui.ctx().copy_text(cx.vault.make_link(&tab.path, "", "", "", false));
                 }
-                if widgets::menu_item(ui, icons::FOLDER_OPEN, "Mostrar na pasta", false) {
+                if widgets::menu_item(ui, icons::FOLDER_OPEN, t("editor.reveal"), false) {
                     cx.requests.push(Request::Reveal(tab.path.clone()));
                 }
-                if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, "Abrir no app padrão", false) {
+                if widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, t("editor.open_external"), false) {
                     crate::media::open_external(&cx.vault.abs(&tab.path));
                 }
                 ui.separator();
-                if widgets::menu_item(ui, icons::TRASH, "Apagar nota", true) {
+                if widgets::menu_item(ui, icons::TRASH, t("editor.delete_note"), true) {
                     cx.requests.push(Request::Delete(tab.path.clone()));
                 }
             });
             ui.add_space(4.0);
             if tab.mode == Mode::Split {
                 let (color, tip) = if cx.split_sync {
-                    (Some(palette.accent), "Rolagem sincronizada: ligada")
+                    (Some(palette.accent), t("editor.sync_scroll_on"))
                 } else {
-                    (None, "Rolagem sincronizada: desligada")
+                    (None, t("editor.sync_scroll_off"))
                 };
                 if widgets::icon_button_ex(ui, icons::ARROWS_DOWN_UP, tip, 24.0, color).clicked() {
                     cx.requests.push(Request::ToggleSplitSync);
@@ -719,9 +720,9 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
             }
             if tab.mode == Mode::Reading {
                 let (icon, tip) = if cx.readable {
-                    (icons::CORNERS_OUT, "Usar toda a largura")
+                    (icons::CORNERS_OUT, t("editor.full_width"))
                 } else {
-                    (icons::CORNERS_IN, "Largura fixa de leitura")
+                    (icons::CORNERS_IN, t("editor.readable_width"))
                 };
                 if widgets::icon_button(ui, icon, tip).clicked() {
                     cx.requests.push(Request::ToggleReadableWidth);
@@ -734,9 +735,9 @@ pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 "note-mode",
                 &mut mode,
                 &[
-                    (Mode::Source, "Editar"),
-                    (Mode::Split, "Dividir"),
-                    (Mode::Reading, "Ler"),
+                    (Mode::Source, t("editor.mode_edit")),
+                    (Mode::Split, t("editor.mode_split")),
+                    (Mode::Reading, t("editor.mode_read")),
                 ],
             ) {
                 tab.mode = mode;
@@ -801,8 +802,13 @@ fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<Jump> {
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let search =
-                    widgets::search_field(ui, ("find", &tab.path), &mut tab.find.query, "Buscar na nota", 220.0);
+                let search = widgets::search_field(
+                    ui,
+                    ("find", &tab.path),
+                    &mut tab.find.query,
+                    t("editor.find_in_note"),
+                    220.0,
+                );
                 if tab.find.focus {
                     search.request_focus();
                     tab.find.focus = false;
@@ -824,20 +830,20 @@ fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<Jump> {
                     tab.find.focus = true;
                     step = Some(!shift);
                 }
-                if widgets::icon_button(ui, icons::ARROW_DOWN, "Próximo (Enter)").clicked() {
+                if widgets::icon_button(ui, icons::ARROW_DOWN, t("editor.next_match")).clicked() {
                     step = Some(true);
                 }
-                if widgets::icon_button(ui, icons::ARROW_UP, "Anterior (Shift+Enter)").clicked() {
+                if widgets::icon_button(ui, icons::ARROW_UP, t("editor.previous_match")).clicked() {
                     step = Some(false);
                 }
                 widgets::text_field(
                     ui,
                     ("replace", &tab.path),
                     &mut tab.find.replace,
-                    "Substituir por",
+                    t("editor.replace_with"),
                     160.0,
                 );
-                if widgets::Button::new("Substituir tudo")
+                if widgets::Button::new(t("editor.replace_all"))
                     .small()
                     .enabled(count > 0)
                     .show(ui)
@@ -856,7 +862,7 @@ fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<Jump> {
                     tab.edited_at = Some(Instant::now());
                     tab.find.current = None;
                 }
-                if widgets::icon_button(ui, icons::X, "Fechar (Esc)").clicked()
+                if widgets::icon_button(ui, icons::X, t("editor.close_find")).clicked()
                     || ui.input(|i| i.key_pressed(Key::Escape))
                 {
                     tab.find.open = false;

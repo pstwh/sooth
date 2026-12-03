@@ -6,6 +6,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::services::connections::{self, PRESETS, Probe, Probes};
 use crate::settings::McpServer;
 
@@ -63,10 +64,10 @@ impl Draft {
     fn to_server(&self, enabled: bool, expose: bool) -> Result<McpServer, String> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err("Dê um nome para a conexão.".into());
+            return Err(t("connections.name_required").into());
         }
         if name == connections::BUILTIN_NAME {
-            return Err("Esse nome é reservado para as suas notas.".into());
+            return Err(t("connections.name_reserved").into());
         }
         let mut server = McpServer {
             name: name.to_string(),
@@ -79,7 +80,7 @@ impl Draft {
             Transport::Local => {
                 let mut parts = connections::split_command_line(&self.command);
                 if parts.is_empty() {
-                    return Err("Informe o comando que inicia o servidor.".into());
+                    return Err(t("connections.server_command_required").into());
                 }
                 server.transport = "stdio".into();
                 server.command = parts.remove(0);
@@ -89,7 +90,7 @@ impl Draft {
             Transport::Http | Transport::Sse => {
                 let url = self.url.trim();
                 if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    return Err("Informe um endereço que comece com http:// ou https://.".into());
+                    return Err(t("connections.url_invalid").into());
                 }
                 server.transport = if self.transport == Transport::Sse {
                     "sse"
@@ -109,35 +110,35 @@ fn probe_chip(ui: &mut Ui, probe: Option<Probe>) {
     let palette = Palette::of(ui.ctx());
     let (text, fg, bg, tooltip) = match probe {
         None => (
-            "não testada".to_string(),
+            t("connections.probe_untested").to_string(),
             palette.text_tertiary,
             palette.fill,
             String::new(),
         ),
         Some(Probe::Running) => (
-            "testando…".to_string(),
+            t("connections.probe_testing").to_string(),
             palette.text_secondary,
             palette.fill,
             String::new(),
         ),
         Some(Probe::Ready(tools)) => (
-            format!(
-                "{} {}",
-                tools.len(),
-                if tools.len() == 1 { "ferramenta" } else { "ferramentas" }
-            ),
+            tn("connections.probe_tools", tools.len() as u64, &[]),
             palette.green,
             palette.green.gamma_multiply(0.14),
             tools.join(", "),
         ),
         Some(Probe::NeedsLogin) => (
-            "precisa de login".to_string(),
+            t("connections.probe_needs_login").to_string(),
             palette.orange,
             palette.orange_soft,
-            "O assistente pede o login na primeira vez que usar esta conexão (no Claude Code, digite /mcp)."
-                .to_string(),
+            t("connections.probe_needs_login_hint").to_string(),
         ),
-        Some(Probe::Failed(error)) => ("com erro".to_string(), palette.red, palette.red_soft, error),
+        Some(Probe::Failed(error)) => (
+            t("connections.probe_failed").to_string(),
+            palette.red,
+            palette.red_soft,
+            error,
+        ),
     };
     let response = widgets::chip(ui, &text, fg, bg);
     if !tooltip.is_empty() {
@@ -159,8 +160,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         widgets::empty_state(
             ui,
             icons::PLUGS_CONNECTED,
-            "Abra um cofre",
-            "As conexões ficam disponíveis com um cofre aberto.",
+            t("connections.no_vault_title"),
+            t("connections.no_vault_body"),
         );
         return;
     };
@@ -196,7 +197,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     ui.set_width(width);
                     ui.add_space(28.0);
                     ui.label(
-                        RichText::new("Conexões")
+                        RichText::new(t("connections.title"))
                             .font(theme::bold(26.0))
                             .extra_letter_spacing(-0.6)
                             .color(palette.text),
@@ -204,11 +205,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     ui.add_space(4.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "Fontes de informação que o assistente pode consultar. Tudo que estiver ligado aqui já chega pronto no assistente, sem configurar nada nele.",
-                            )
-                            .font(theme::regular(13.5))
-                            .color(palette.text_secondary),
+                            RichText::new(t("connections.subtitle"))
+                                .font(theme::regular(13.5))
+                                .color(palette.text_secondary),
                         )
                         .wrap(),
                     );
@@ -219,18 +218,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             icon_badge(ui, icons::BRAIN, palette.accent);
                             ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new("Suas notas e gravações")
+                                    RichText::new(t("connections.builtin_title"))
                                         .font(theme::semibold(14.0))
                                         .color(palette.text),
                                 );
                                 ui.label(
-                                    RichText::new("Busca, leitura e escrita no cofre, transcrições, tarefas, tags e favoritos")
+                                    RichText::new(t("connections.builtin_detail"))
                                         .font(theme::regular(12.0))
                                         .color(palette.text_secondary),
                                 );
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                widgets::chip(ui, "sempre ligada", palette.accent, palette.accent_soft);
+                                widgets::chip(ui, t("connections.always_on"), palette.accent, palette.accent_soft);
                                 probe_chip(ui, app.connections.probes.get(connections::BUILTIN_NAME));
                             });
                         });
@@ -246,7 +245,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                 icon_badge(
                                     ui,
                                     icon,
-                                    if server.enabled { palette.text } else { palette.text_tertiary },
+                                    if server.enabled {
+                                        palette.text
+                                    } else {
+                                        palette.text_tertiary
+                                    },
                                 );
                                 ui.vertical(|ui| {
                                     ui.set_max_width(width - 330.0);
@@ -273,7 +276,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if widgets::toggle(ui, &mut server.enabled)
-                                        .on_hover_text("Ligar ou desligar no assistente")
+                                        .on_hover_text(t("connections.toggle_tooltip"))
                                         .changed()
                                     {
                                         changed = true;
@@ -281,21 +284,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                             test = Some(server.clone());
                                         }
                                     }
-                                    if widgets::icon_button(ui, icons::TRASH, "Remover").clicked() {
+                                    if widgets::icon_button(ui, icons::TRASH, t("connections.remove")).clicked() {
                                         remove = Some(index);
                                     }
-                                    if widgets::icon_button(ui, icons::PENCIL_SIMPLE, "Editar").clicked() {
+                                    if widgets::icon_button(ui, icons::PENCIL_SIMPLE, t("connections.edit")).clicked() {
                                         edit = Some(index);
                                     }
                                     if server.transport != "sse"
-                                        && widgets::icon_button(ui, icons::ARROW_CLOCKWISE, "Testar de novo").clicked()
+                                        && widgets::icon_button(ui, icons::ARROW_CLOCKWISE, t("connections.retest"))
+                                            .clicked()
                                     {
                                         test = Some(server.clone());
                                     }
                                     if server.enabled {
                                         probe_chip(ui, app.connections.probes.get(&server.name));
                                     } else {
-                                        widgets::chip(ui, "desligada", palette.text_tertiary, palette.fill);
+                                        widgets::chip(ui, t("connections.off"), palette.text_tertiary, palette.fill);
                                     }
                                 });
                             });
@@ -308,13 +312,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                     }
                                     let prefix = mcp_client::tool_prefix(&server.name);
                                     ui.label(
-                                        RichText::new("Também pelo MCP do sooth")
+                                        RichText::new(t("connections.expose_label"))
                                             .font(theme::regular(12.0))
                                             .color(palette.text_secondary),
                                     )
-                                    .on_hover_text(format!(
-                                        "Quem conecta só o sooth (Claude Code, Codex, Claude Desktop) também usa esta conexão, com as ferramentas como {prefix}__<nome>. O assistente do sooth passa a usá-la por ali. Conexões que pedem login no navegador não funcionam assim."
-                                    ));
+                                    .on_hover_text(tf("connections.expose_tooltip", &[("prefix", &prefix)]));
                                 });
                             }
                             ui.add_space(10.0);
@@ -322,7 +324,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         ui.add_space(8.0);
                     }
                     ui.add_space(14.0);
-                    widgets::section_title(ui, "Adicionar");
+                    widgets::section_title(ui, t("connections.add"));
                     ui.add_space(6.0);
                     let columns = 3usize;
                     let card_width = ((width - 12.0 * (columns as f32 - 1.0)) / columns as f32).floor();
@@ -333,11 +335,16 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             ui.spacing_mut().item_spacing.x = 12.0;
                             for card in chunk {
                                 let (icon, name, description) = match card {
-                                    Some(i) => (PRESETS[*i].icon, PRESETS[*i].title, PRESETS[*i].description),
-                                    None => (icons::PLUS, "Personalizada", "Qualquer servidor MCP, local ou por URL"),
+                                    Some(i) => (PRESETS[*i].icon, PRESETS[*i].title(), PRESETS[*i].description()),
+                                    None => (
+                                        icons::PLUS,
+                                        t("connections.custom_title"),
+                                        t("connections.custom_description"),
+                                    ),
                                 };
-                                let added = card
-                                    .is_some_and(|i| app.settings.mcp_servers.iter().any(|s| s.name == PRESETS[i].name));
+                                let added = card.is_some_and(|i| {
+                                    app.settings.mcp_servers.iter().any(|s| s.name == PRESETS[i].name)
+                                });
                                 if preset_card(ui, icon, name, description, added, card_width) {
                                     add_preset = Some(card.unwrap_or(usize::MAX));
                                 }
@@ -358,14 +365,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         .filter(|(_, _, count)| *count > 0)
                         .collect();
                     if !sources.is_empty() {
-                        widgets::section_title(ui, "Trazer de outros apps");
+                        widgets::section_title(ui, t("connections.import_section"));
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             for (name, path, count) in sources {
-                                let label = format!(
-                                    "{name} · {count} {}",
-                                    if count == 1 { "conexão" } else { "conexões" }
-                                );
+                                let label = tn("connections.import_source", count as u64, &[("name", &name)]);
                                 if widgets::Button::new(&label)
                                     .icon(icons::DOWNLOAD_SIMPLE)
                                     .show(ui)
@@ -474,7 +478,7 @@ fn preset_card(ui: &mut Ui, icon: &str, name: &str, description: &str, added: bo
         );
     }
     let response = if added {
-        response.on_hover_text("Já adicionada")
+        response.on_hover_text(t("connections.already_added"))
     } else {
         response.on_hover_cursor(CursorIcon::PointingHand)
     };
@@ -535,58 +539,64 @@ fn editor(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
                     ui.set_width(width);
                     ui.label(
                         RichText::new(if draft.index.is_some() {
-                            "Editar conexão"
+                            t("connections.edit_title")
                         } else {
-                            "Nova conexão"
+                            t("connections.new_title")
                         })
                         .font(theme::bold(18.0))
                         .color(palette.text),
                     );
                     ui.add_space(14.0);
-                    field(ui, "Nome", |ui| {
-                        widgets::text_field(ui, "connection-name", &mut draft.name, "ex.: notion", width);
+                    field(ui, t("connections.field_name"), |ui| {
+                        widgets::text_field(
+                            ui,
+                            "connection-name",
+                            &mut draft.name,
+                            t("connections.field_name_hint"),
+                            width,
+                        );
                     });
-                    field(ui, "Para que serve (o assistente lê isto)", |ui| {
+                    field(ui, t("connections.field_description"), |ui| {
                         widgets::text_field(
                             ui,
                             "connection-description",
                             &mut draft.description,
-                            "ex.: tarefas do time e roadmap",
+                            t("connections.field_description_hint"),
                             width,
                         );
                     });
-                    field(ui, "Tipo", |ui| {
+                    field(ui, t("connections.field_type"), |ui| {
                         widgets::segmented(
                             ui,
                             "connection-transport",
                             &mut draft.transport,
                             &[
-                                (Transport::Local, "Programa local"),
-                                (Transport::Http, "Endereço (HTTP)"),
-                                (Transport::Sse, "Endereço (SSE)"),
+                                (Transport::Local, t("connections.transport_local")),
+                                (Transport::Http, t("connections.transport_http")),
+                                (Transport::Sse, t("connections.transport_sse")),
                             ],
                         );
                     });
                     match draft.transport {
                         Transport::Local => {
-                            field(ui, "Comando", |ui| {
+                            field(ui, t("connections.field_command"), |ui| {
                                 widgets::text_field(
                                     ui,
                                     "connection-command",
                                     &mut draft.command,
-                                    "ex.: npx -y @modelcontextprotocol/server-memory",
+                                    t("connections.field_command_hint"),
                                     width,
                                 );
                             });
-                            field(ui, "Variáveis de ambiente (uma por linha, NOME=valor)", |ui| {
+                            field(ui, t("connections.field_env"), |ui| {
                                 multiline(ui, "connection-env", &mut draft.env, "API_KEY=...");
                             });
                         }
                         Transport::Http | Transport::Sse => {
-                            field(ui, "Endereço", |ui| {
+                            field(ui, t("connections.field_url"), |ui| {
                                 widgets::text_field(ui, "connection-url", &mut draft.url, "https://…/mcp", width);
                             });
-                            field(ui, "Cabeçalhos (um por linha, Nome: valor)", |ui| {
+                            field(ui, t("connections.field_headers"), |ui| {
                                 multiline(ui, "connection-headers", &mut draft.headers, "Authorization: Bearer …");
                             });
                         }
@@ -597,10 +607,14 @@ fn editor(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
                     }
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::Button::primary("Salvar").min_width(96.0).show(ui).clicked() {
+                            if widgets::Button::primary(t("connections.save"))
+                                .min_width(96.0)
+                                .show(ui)
+                                .clicked()
+                            {
                                 save = true;
                             }
-                            if widgets::Button::new("Cancelar").show(ui).clicked() {
+                            if widgets::Button::new(t("connections.cancel")).show(ui).clicked() {
                                 close = true;
                             }
                         });
@@ -625,7 +639,7 @@ fn editor(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
                     .enumerate()
                     .any(|(i, s)| s.name == server.name && Some(i) != draft.index);
                 if duplicate {
-                    draft.error = Some("Já existe uma conexão com esse nome.".into());
+                    draft.error = Some(t("connections.name_taken").into());
                 } else {
                     if let Some(old) = draft.index.and_then(|i| app.settings.mcp_servers.get_mut(i)) {
                         *old = server.clone();
@@ -667,13 +681,13 @@ fn import_dialog(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
                 .show(ui, |ui| {
                     ui.set_width(460.0);
                     ui.label(
-                        RichText::new(format!("Trazer do {}", import.source))
+                        RichText::new(tf("connections.import_title", &[("source", &import.source)]))
                             .font(theme::bold(18.0))
                             .color(palette.text),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Escolha as conexões que o assistente do sooth também deve usar.")
+                        RichText::new(t("connections.import_body"))
                             .font(theme::regular(12.5))
                             .color(palette.text_secondary),
                     );
@@ -708,14 +722,14 @@ fn import_dialog(app: &mut App, ctx: &egui::Context, changed: &mut bool) {
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let count = import.servers.iter().filter(|(s, _)| *s).count();
-                            if widgets::Button::primary(&format!("Trazer {count}"))
+                            if widgets::Button::primary(&tf("connections.import_confirm", &[("count", &count)]))
                                 .enabled(count > 0)
                                 .show(ui)
                                 .clicked()
                             {
                                 confirm = true;
                             }
-                            if widgets::Button::new("Cancelar").show(ui).clicked() {
+                            if widgets::Button::new(t("connections.cancel")).show(ui).clicked() {
                                 close = true;
                             }
                         });

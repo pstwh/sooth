@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::t;
+
+mod i18n;
+
 pub const LINK_PREFIX: &str = "sooth://recording/";
 const SESSION_FILE: &str = "session.json";
 pub const TRANSCRIPT_FILE: &str = "transcript.md";
@@ -147,10 +151,10 @@ impl Session {
     pub fn label(&self) -> String {
         let when = self
             .started()
-            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+            .map(|d| d.format(t("recordings.datetime_format")).to_string())
             .unwrap_or_else(|| self.id.clone());
         let title = if self.title.trim().is_empty() {
-            "Gravação".to_string()
+            t("recordings.untitled").to_string()
         } else {
             self.title.clone()
         };
@@ -199,7 +203,7 @@ impl Session {
 
 pub fn save(session: &Session) -> std::io::Result<()> {
     if !valid_id(&session.id) {
-        return Err(std::io::Error::other("id de gravação inválido"));
+        return Err(std::io::Error::other(t("recordings.invalid_id")));
     }
     let dir = session.dir();
     std::fs::create_dir_all(&dir)?;
@@ -262,7 +266,7 @@ pub fn find_source(source: &str) -> Option<Session> {
 
 pub fn delete(id: &str) -> std::io::Result<()> {
     if !valid_id(id) {
-        return Err(std::io::Error::other("id de gravação inválido"));
+        return Err(std::io::Error::other(t("recordings.invalid_id")));
     }
     let path = dir(id);
     if path.exists() {
@@ -273,7 +277,7 @@ pub fn delete(id: &str) -> std::io::Result<()> {
 
 pub fn trash(id: &str) -> std::io::Result<PathBuf> {
     if !valid_id(id) {
-        return Err(std::io::Error::other("id de gravação inválido"));
+        return Err(std::io::Error::other(t("recordings.invalid_id")));
     }
     let bin = root().join(".trash");
     std::fs::create_dir_all(&bin)?;
@@ -340,10 +344,11 @@ pub fn id_from_url(url: &str) -> Option<String> {
 
 pub fn transcript_callout(session: &Session, text: &str) -> String {
     let head = format!(
-        "> [!transcript]- Transcrição · {}",
+        "> [!transcript]- {} · {}",
+        t("recordings.transcript"),
         session
             .started()
-            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+            .map(|d| d.format(t("recordings.datetime_format")).to_string())
             .unwrap_or_else(|| session.id.clone())
     );
     std::iter::once(head)
@@ -452,7 +457,7 @@ mod tests {
             let link = session.link();
             assert_eq!(
                 link,
-                "[Gravação 27/11/2026 10:00 · 42 min](sooth://recording/20261127-100012)"
+                "[Recording Nov 27, 2026 10:00 · 42 min](sooth://recording/20261127-100012)"
             );
             assert_eq!(ids_in(&format!("texto {link} e {link}")), vec![id.clone()]);
             assert_eq!(id_from_url("sooth://recording/20261127-100012"), Some(id.clone()));
@@ -500,7 +505,7 @@ mod tests {
         let callout = transcript_callout(&session, "[00:01] oi\n\n[00:05] tchau");
         assert_eq!(
             callout,
-            "> [!transcript]- Transcrição · 27/11/2026 10:00\n> [00:01] oi\n>\n> [00:05] tchau"
+            "> [!transcript]- Transcript · Nov 27, 2026 10:00\n> [00:01] oi\n>\n> [00:05] tchau"
         );
         let markers = markers_block(&[Marker {
             at_ms: 65_000,

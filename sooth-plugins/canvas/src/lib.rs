@@ -1,3 +1,4 @@
+mod i18n;
 pub mod images;
 pub mod merge;
 pub mod model;
@@ -13,6 +14,7 @@ use sooth_api::{
     icons, theme, widgets,
 };
 
+use crate::i18n::{t, tf};
 use crate::model::{Canvas, NodeKind};
 use crate::view::CanvasView;
 
@@ -36,11 +38,11 @@ fn is_canvas(path: &Path) -> bool {
 impl CanvasPlugin {
     fn create(&mut self, context: &CommandContext, host: &mut dyn Host) -> Option<PathBuf> {
         let folder = context.folder.clone().unwrap_or_else(|| host.new_note_folder(None));
-        let path = host.unique_path(&folder, "Sem título", "canvas");
+        let path = host.unique_path(&folder, t("canvas.untitled"), "canvas");
         match host.write(&path, model::empty_document().as_bytes()) {
             Ok(()) => Some(path),
             Err(err) => {
-                host.error(&format!("Não foi possível criar o canvas: {err}"));
+                host.error(&tf("canvas.create_failed", &[("error", &err)]));
                 None
             }
         }
@@ -84,7 +86,7 @@ impl CanvasPlugin {
         );
         let response = response
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Abrir canvas");
+            .on_hover_text(t("canvas.open_canvas"));
         if response.clicked() {
             host.open(&request.path, ui.input(|i| i.modifiers.command));
         }
@@ -169,7 +171,7 @@ fn paint_canvas(ui: &Ui, rect: Rect, canvas: &Result<Canvas, String>) {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    "Canvas vazio",
+                    t("canvas.empty_canvas"),
                     theme::medium(13.0),
                     palette.text_tertiary,
                 );
@@ -193,7 +195,7 @@ impl Plugin for CanvasPlugin {
             id: "canvas".into(),
             name: "Canvas".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            description: "Quadros infinitos .canvas, compatíveis com o Canvas do Obsidian".into(),
+            description: t("canvas.description").into(),
             author: "sooth".into(),
         }
     }
@@ -218,7 +220,7 @@ impl Plugin for CanvasPlugin {
     fn commands(&self) -> Vec<Command> {
         vec![Command {
             id: "canvas:new".into(),
-            name: "Novo canvas".into(),
+            name: t("canvas.new_canvas").into(),
             icon: icons::SQUARES_FOUR.into(),
             shortcut: None,
             in_new_menu: true,

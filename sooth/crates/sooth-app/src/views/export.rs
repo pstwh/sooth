@@ -6,6 +6,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::App;
+use crate::i18n::{t, tf};
 use crate::services::pdf::{self, PageSetup, Style};
 use crate::workspace::TabKind;
 
@@ -18,7 +19,7 @@ pub struct ExportState {
 
 pub fn open(app: &mut App, path: &str) {
     if !path.ends_with(".md") || path.ends_with(".excalidraw.md") {
-        app.error("Exportar PDF funciona com notas markdown");
+        app.error(t("export.markdown_only"));
         return;
     }
     let root = app.vault.as_ref().map(|v| v.root.clone());
@@ -51,15 +52,15 @@ fn setup(app: &App) -> PageSetup {
 }
 
 fn build_html(app: &App, path: &str) -> Result<String, String> {
-    let vault = app.vault.as_ref().ok_or("nenhum cofre aberto")?;
-    let text = current_text(app, path).ok_or("não foi possível ler a nota")?;
+    let vault = app.vault.as_ref().ok_or(t("export.no_vault"))?;
+    let text = current_text(app, path).ok_or(t("export.read_failed"))?;
     let styles = app.export.as_ref().map(|e| e.styles.clone()).unwrap_or_default();
     let style = styles
         .iter()
         .find(|s| s.id == app.settings.pdf_style)
         .or_else(|| styles.first())
         .cloned()
-        .ok_or("nenhum estilo disponível")?;
+        .ok_or(t("export.no_style"))?;
     Ok(pdf::document(vault, path, &text, &pdf::style_css(&style), &setup(app)))
 }
 
@@ -75,7 +76,7 @@ fn preview(app: &mut App) {
             ));
             match std::fs::write(&file, html) {
                 Ok(()) => crate::media::open_external(&file),
-                Err(e) => app.error(format!("Não foi possível criar a prévia: {e}")),
+                Err(e) => app.error(tf("export.preview_failed", &[("error", &e)])),
             }
         }
         Err(e) => app.error(e),
@@ -91,7 +92,7 @@ fn start(app: &mut App) {
         .filter(|d| !app.settings.pdf_dir.is_empty() && d.is_dir())
         .or_else(|| app.vault.as_ref().map(|v| v.abs(sooth_vault::parent_of(&path))));
     let mut dialog = rfd::FileDialog::new()
-        .set_title("Salvar PDF")
+        .set_title(t("export.save_pdf"))
         .set_file_name(&name)
         .add_filter("PDF", &["pdf"]);
     if let Some(directory) = directory {
@@ -139,13 +140,11 @@ pub fn poll(app: &mut App) {
     match result {
         Ok(output) => {
             app.export = None;
-            app.notify(format!(
-                "PDF salvo em {}",
-                output
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            ));
+            let name = output
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            app.notify(tf("export.saved", &[("name", &name)]));
             if app.settings.pdf_open {
                 crate::media::open_external(&output);
             }
@@ -208,7 +207,7 @@ fn style_row(ui: &mut Ui, style: &Style, selected: bool) -> bool {
 fn new_style(app: &mut App) {
     let dir = pdf::styles_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        app.error(format!("Não foi possível criar a pasta de estilos: {e}"));
+        app.error(tf("export.styles_dir_failed", &[("error", &e)]));
         return;
     }
     let mut index = 1;
@@ -237,7 +236,7 @@ fn new_style(app: &mut App) {
             app.settings.pdf_style = format!("sooth:{name}");
             app.save_settings();
         }
-        Err(e) => app.error(format!("Não foi possível criar o estilo: {e}")),
+        Err(e) => app.error(tf("export.style_failed", &[("error", &e)])),
     }
 }
 
@@ -268,24 +267,42 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 .inner_margin(Margin::same(20))
                 .show(ui, |ui| {
                     ui.set_width(460.0);
-                    ui.label(RichText::new("Exportar PDF").font(theme::bold(18.0)).color(palette.text));
+                    ui.label(
+                        RichText::new(t("export.title"))
+                            .font(theme::bold(18.0))
+                            .color(palette.text),
+                    );
                     ui.add(
-                        egui::Label::new(RichText::new(&title).font(theme::regular(12.5)).color(palette.text_secondary))
-                            .truncate(),
+                        egui::Label::new(
+                            RichText::new(&title)
+                                .font(theme::regular(12.5))
+                                .color(palette.text_secondary),
+                        )
+                        .truncate(),
                     );
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        widgets::section_title(ui, "Estilo");
+                        widgets::section_title(ui, t("export.style"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, "Recarregar estilos", 22.0, None).clicked() {
+                            if widgets::icon_button_ex(
+                                ui,
+                                icons::ARROW_CLOCKWISE,
+                                t("export.reload_styles"),
+                                22.0,
+                                None,
+                            )
+                            .clicked()
+                            {
                                 reload = true;
                             }
-                            if widgets::icon_button_ex(ui, icons::FOLDER_OPEN, "Abrir a pasta de estilos", 22.0, None).clicked() {
+                            if widgets::icon_button_ex(ui, icons::FOLDER_OPEN, t("export.open_styles_dir"), 22.0, None)
+                                .clicked()
+                            {
                                 let dir = pdf::styles_dir();
                                 let _ = std::fs::create_dir_all(&dir);
                                 crate::media::open_external(&dir);
                             }
-                            if widgets::icon_button_ex(ui, icons::PLUS, "Novo estilo", 22.0, None).clicked() {
+                            if widgets::icon_button_ex(ui, icons::PLUS, t("export.new_style"), 22.0, None).clicked() {
                                 create = true;
                             }
                         });
@@ -298,10 +315,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                             ui.set_width(ui.available_width());
                             ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                                 let current = app.settings.pdf_style.clone();
-                                let selected = styles
-                                    .iter()
-                                    .position(|s| s.id == current)
-                                    .unwrap_or(0);
+                                let selected = styles.iter().position(|s| s.id == current).unwrap_or(0);
                                 for (index, style) in styles.iter().enumerate() {
                                     if style_row(ui, style, index == selected) {
                                         app.settings.pdf_style = style.id.clone();
@@ -312,47 +326,45 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new(
-                            "Estilos são arquivos CSS: os da pasta de estilos, os de .sooth/styles no cofre e os snippets do Obsidian (.obsidian/snippets).",
-                        )
-                        .font(theme::regular(11.0))
-                        .color(palette.text_tertiary),
+                        RichText::new(t("export.styles_hint"))
+                            .font(theme::regular(11.0))
+                            .color(palette.text_tertiary),
                     );
                     ui.add_space(12.0);
-                    widgets::section_title(ui, "Página");
+                    widgets::section_title(ui, t("export.page"));
                     widgets::group(ui, |ui| {
-                        widgets::form_row(ui, "Tamanho", "", |ui| {
+                        widgets::form_row(ui, t("export.size"), "", |ui| {
                             let size = app.settings.pdf_size.clone();
                             let mut value = size.as_str();
                             if widgets::segmented(
                                 ui,
                                 "pdf-size",
                                 &mut value,
-                                &[("A4", "A4"), ("Letter", "Carta"), ("A3", "A3"), ("A5", "A5")],
+                                &[
+                                    ("A4", "A4"),
+                                    ("Letter", t("export.size_letter")),
+                                    ("A3", "A3"),
+                                    ("A5", "A5"),
+                                ],
                             ) {
                                 app.settings.pdf_size = value.to_string();
                                 changed = true;
                             }
                         });
                         widgets::separator(ui);
-                        widgets::form_row(ui, "Paisagem", "", |ui| {
+                        widgets::form_row(ui, t("export.landscape"), "", |ui| {
                             changed |= widgets::toggle(ui, &mut app.settings.pdf_landscape).changed();
                         });
                         widgets::separator(ui);
-                        widgets::form_row(ui, "Incluir o título", "Nome da nota no topo, como no Obsidian", |ui| {
+                        widgets::form_row(ui, t("export.include_title"), t("export.include_title_hint"), |ui| {
                             changed |= widgets::toggle(ui, &mut app.settings.pdf_title).changed();
                         });
                         widgets::separator(ui);
-                        widgets::form_row(
-                            ui,
-                            "Formatar código",
-                            "JSON sempre; outras linguagens se o formatador estiver instalado (rustfmt, ruff, prettier, gofmt, clang-format…)",
-                            |ui| {
-                                changed |= widgets::toggle(ui, &mut app.settings.pdf_format_code).changed();
-                            },
-                        );
+                        widgets::form_row(ui, t("export.format_code"), t("export.format_code_hint"), |ui| {
+                            changed |= widgets::toggle(ui, &mut app.settings.pdf_format_code).changed();
+                        });
                         widgets::separator(ui);
-                        widgets::form_row(ui, "Abrir o PDF depois de salvar", "", |ui| {
+                        widgets::form_row(ui, t("export.open_after_save"), "", |ui| {
                             changed |= widgets::toggle(ui, &mut app.settings.pdf_open).changed();
                         });
                     });
@@ -360,30 +372,39 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         ui.add_space(6.0);
                         ui.add(
                             egui::Label::new(
-                                RichText::new(
-                                    "Para gerar o PDF o sooth usa um navegador baseado no Chromium (Chrome, Chromium, Brave, Edge ou Vivaldi). Instale um deles ou defina SOOTH_PDF_BROWSER.",
-                                )
-                                .font(theme::regular(12.0))
-                                .color(palette.orange),
+                                RichText::new(t("export.browser_missing"))
+                                    .font(theme::regular(12.0))
+                                    .color(palette.orange),
                             )
                             .wrap(),
                         );
                     }
                     if let Some(error) = &error {
                         ui.add_space(6.0);
-                        ui.add(egui::Label::new(RichText::new(error).font(theme::regular(12.0)).color(palette.red)).wrap());
+                        ui.add(
+                            egui::Label::new(RichText::new(error).font(theme::regular(12.0)).color(palette.red)).wrap(),
+                        );
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if widgets::Button::plain("Ver no navegador").icon(icons::EYE).small().show(ui).clicked() {
+                        if widgets::Button::plain(t("export.preview"))
+                            .icon(icons::EYE)
+                            .small()
+                            .show(ui)
+                            .clicked()
+                        {
                             show_preview = true;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if running {
                                 ui.add(egui::Spinner::new().size(16.0));
-                                ui.label(RichText::new("Gerando PDF…").font(theme::regular(12.5)).color(palette.text_secondary));
+                                ui.label(
+                                    RichText::new(t("export.generating"))
+                                        .font(theme::regular(12.5))
+                                        .color(palette.text_secondary),
+                                );
                             } else {
-                                if widgets::Button::primary("Salvar PDF")
+                                if widgets::Button::primary(t("export.save_pdf"))
                                     .icon(icons::DOWNLOAD_SIMPLE)
                                     .enabled(pdf::browser().is_some())
                                     .show(ui)
@@ -391,7 +412,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 {
                                     export = true;
                                 }
-                                if widgets::Button::new("Cancelar").show(ui).clicked() {
+                                if widgets::Button::new(t("export.cancel")).show(ui).clicked() {
                                     close = true;
                                 }
                             }

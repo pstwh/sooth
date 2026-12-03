@@ -2,6 +2,7 @@ use sooth_api::FileView;
 use sooth_api::icons;
 
 use crate::editor::NoteTab;
+use crate::i18n::{t, tf};
 use crate::views::graph::GraphState;
 
 pub enum TabKind {
@@ -65,14 +66,14 @@ impl Tab {
                 name.strip_suffix(".md").unwrap_or(name).to_string()
             }
             TabKind::File(path) => sooth_vault::name_of(path).to_string(),
-            TabKind::Graph(_) => "Grafo".into(),
-            TabKind::Recordings => "Gravações".into(),
+            TabKind::Graph(_) => t("workspace.graph").into(),
+            TabKind::Recordings => t("workspace.recordings").into(),
             TabKind::Recording(tab) => tab.label(),
             TabKind::PluginPage { title, .. } => title.clone(),
-            TabKind::Settings => "Ajustes".into(),
-            TabKind::History { path, .. } => format!("Histórico · {}", sooth_vault::stem_of(path)),
-            TabKind::Conflicts(_) => "Conflitos".into(),
-            TabKind::Empty => "Nova aba".into(),
+            TabKind::Settings => t("workspace.settings").into(),
+            TabKind::History { path, .. } => tf("workspace.history", &[("note", &sooth_vault::stem_of(path))]),
+            TabKind::Conflicts(_) => t("workspace.conflicts").into(),
+            TabKind::Empty => t("workspace.new_tab").into(),
         }
     }
 

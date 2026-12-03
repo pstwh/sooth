@@ -1,0 +1,13 @@
+[review]
+assistant_suggestion = "Sugestão do assistente"
+file_changed_since = "O arquivo mudou depois da sugestão: aprovar substitui essas mudanças."
+approve = "Aprovar"
+reject = "Reprovar"
+show_changes = "Ver mudanças"
+show_current_note = "Ver nota atual"
+unchanged_lines.one = "··· {count} linha igual"
+unchanged_lines.other = "··· {count} linhas iguais"
+assistant_suggested = "O assistente sugeriu mudanças em \"{name}\" ({summary}). Veja a prévia para aprovar."
+apply_failed = "Não foi possível aplicar a sugestão: {error}"
+applied = "Sugestão aplicada"
+discarded = "Sugestão descartada"

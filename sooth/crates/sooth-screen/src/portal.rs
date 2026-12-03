@@ -5,6 +5,7 @@ use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, S
 use ashpd::desktop::{CreateSessionOptions, Session};
 
 use crate::frame::Frame;
+use crate::i18n::{t, tf};
 use crate::pwlib::{self, Stream};
 use crate::source::{Opened, Source};
 
@@ -17,10 +18,8 @@ pub struct PortalSource {
 
 fn describe(err: ashpd::Error) -> String {
     match err {
-        ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => {
-            "captura de tela não autorizada no diálogo do sistema".into()
-        }
-        other => format!("portal de captura de tela: {other}"),
+        ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => t("screen.not_authorized").into(),
+        other => tf("screen.portal_error", &[("error", &other)]),
     }
 }
 
@@ -59,7 +58,7 @@ pub fn open(restore_token: Option<&str>, stopped: &dyn Fn() -> bool) -> Result<O
         };
         let Some(started) = futures_lite::future::or(start, cancel).await else {
             let _ = session.close().await;
-            return Err("captura de tela cancelada antes da autorização".to_string());
+            return Err(t("screen.cancelled").to_string());
         };
         let streams = started.map_err(describe)?.response().map_err(describe)?;
         let nodes: Vec<u32> = streams
@@ -75,7 +74,7 @@ pub fn open(restore_token: Option<&str>, stopped: &dyn Fn() -> bool) -> Result<O
         Ok::<_, String>((session, nodes, token, fd))
     })?;
     if nodes.is_empty() {
-        return Err("nenhuma tela selecionada".into());
+        return Err(t("screen.no_screen_selected").into());
     }
     let mut source = PortalSource {
         stream: None,
@@ -100,7 +99,7 @@ impl Source for PortalSource {
     fn grab(&mut self) -> Result<Vec<Option<Frame>>, String> {
         match self.stream.as_mut() {
             Some(stream) => stream.grab(),
-            None => Err("a captura de tela foi encerrada pelo sistema".into()),
+            None => Err(t("screen.ended").into()),
         }
     }
 }

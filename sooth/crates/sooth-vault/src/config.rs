@@ -207,7 +207,16 @@ pub fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
-pub const DEFAULT_DAILY_FOLDER: &str = "Diário";
+pub const LEGACY_DAILY_FOLDER: &str = "Diário";
+
+pub fn default_daily_folder(root: &Path) -> String {
+    let legacy = under_sync_base(root, LEGACY_DAILY_FOLDER);
+    if root.join(&legacy).is_dir() {
+        legacy
+    } else {
+        under_sync_base(root, crate::i18n::t("vault.daily_folder"))
+    }
+}
 pub const DEFAULT_DAILY_FORMAT: &str = "YYYY/MM/DD/YYYY-MM-DD";
 
 fn daily_configured(map: &serde_json::Map<String, Value>) -> bool {
@@ -242,7 +251,7 @@ pub fn load_daily(root: &Path) -> DailyNotesConfig {
         folder: if configured {
             string(&map, "folder").unwrap_or_default()
         } else {
-            under_sync_base(root, DEFAULT_DAILY_FOLDER)
+            default_daily_folder(root)
         },
         format: string(&map, "format")
             .filter(|f| !f.trim().is_empty())

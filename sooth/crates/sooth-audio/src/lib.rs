@@ -4,6 +4,7 @@ mod capture;
 #[cfg(not(target_os = "linux"))]
 #[path = "portable/capture.rs"]
 mod capture;
+mod i18n;
 
 #[cfg(target_os = "linux")]
 #[path = "linux/devices.rs"]

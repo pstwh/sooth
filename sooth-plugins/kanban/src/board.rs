@@ -8,6 +8,7 @@ use sooth_api::egui::{
 use sooth_api::theme::{self, Palette};
 use sooth_api::{FileView, Host, glass, icons, widgets};
 
+use crate::i18n::{t, tf, tn};
 use crate::model::{Board, Card};
 use crate::time::{DetailAction, TimeState, format_clock};
 
@@ -200,7 +201,7 @@ impl BoardView {
                 if self.dirty
                     && let Err(err) = self.write(host)
                 {
-                    host.error(&format!("Não foi possível salvar o quadro: {err}"));
+                    host.error(&tf("kanban.board.save_failed", &[("error", &err)]));
                     return;
                 }
                 let text = self.board.lanes[lane].cards[index].text.clone();
@@ -209,7 +210,7 @@ impl BoardView {
             }
         };
         if let Err(err) = result {
-            host.error(&format!("Não foi possível registrar o tempo: {err}"));
+            host.error(&tf("kanban.board.time_failed", &[("error", &err)]));
         }
     }
 
@@ -239,7 +240,7 @@ impl BoardView {
         let busy = self.editing.is_some() || self.adding.as_ref().is_some_and(|a| !a.1.is_empty());
         if due && !busy {
             if let Err(err) = self.write(host) {
-                host.error(&format!("Não foi possível salvar o quadro: {err}"));
+                host.error(&tf("kanban.board.save_failed", &[("error", &err)]));
                 self.changed_at = Some(Instant::now());
             }
         } else {
@@ -447,23 +448,21 @@ impl BoardView {
                 let title = sooth_api::display_name(&self.path);
                 ui.label(RichText::new(title).font(theme::bold(20.0)).color(palette.text));
                 let archived = self.board.archive.as_ref().map(|a| a.cards.len()).unwrap_or(0);
-                let mut subtitle = format!(
-                    "{} colunas · {} cartões",
-                    self.board.lanes.len(),
-                    self.board.total_cards()
-                );
+                let mut parts = vec![
+                    tn("kanban.board.columns", self.board.lanes.len() as u64, &[]),
+                    tn("kanban.cards", self.board.total_cards() as u64, &[]),
+                ];
                 if archived > 0 {
-                    subtitle.push_str(&format!(" · {archived} arquivados"));
+                    parts.push(tn("kanban.board.archived", archived as u64, &[]));
                 }
                 if self.time.today >= 60 {
-                    subtitle.push_str(&format!(
-                        " · hoje {}",
-                        sooth_time::format_minutes((self.time.today + 30) / 60)
-                    ));
+                    let duration = sooth_time::format_minutes((self.time.today + 30) / 60);
+                    parts.push(tf("kanban.board.today", &[("duration", &duration)]));
                 }
                 if self.dirty {
-                    subtitle.push_str(" · salvando…");
+                    parts.push(t("kanban.board.saving").to_string());
                 }
+                let subtitle = parts.join(" · ");
                 ui.label(
                     RichText::new(subtitle)
                         .font(theme::regular(12.0))
@@ -483,7 +482,7 @@ impl BoardView {
                         .tint(palette.red)
                         .small()
                         .show(ui)
-                        .on_hover_text("Parar o cronômetro")
+                        .on_hover_text(t("kanban.board.stop_timer"))
                         .clicked()
                     {
                         actions.push(Action::StopTimer);
@@ -499,9 +498,9 @@ impl BoardView {
                         .font(theme::regular(12.0))
                         .color(palette.text_secondary),
                     )
-                    .on_hover_text(format!("Cronômetro ativo em {}", other.board));
+                    .on_hover_text(tf("kanban.board.timer_active_in", &[("board", &other.board)]));
                 }
-                if widgets::Button::new("Nova coluna")
+                if widgets::Button::new(t("kanban.board.new_column"))
                     .icon(icons::PLUS)
                     .small()
                     .show(ui)
@@ -512,9 +511,9 @@ impl BoardView {
                 let archived = self.board.archive.as_ref().map(|a| a.cards.len()).unwrap_or(0);
                 if archived > 0 {
                     let label = if self.show_archive {
-                        "Ocultar arquivo"
+                        t("kanban.board.hide_archive")
                     } else {
-                        "Arquivo"
+                        t("kanban.board.archive")
                     };
                     if widgets::Button::new(label)
                         .icon(icons::ARCHIVE)
@@ -529,7 +528,7 @@ impl BoardView {
                     ui,
                     ("kanban-filter", &self.path),
                     &mut self.filter,
-                    "Filtrar cartões",
+                    t("kanban.board.filter_cards"),
                     220.0,
                 );
             });
@@ -584,7 +583,7 @@ impl BoardView {
                         actions.push(Action::CommitEdit);
                     }
                     ui.label(
-                        RichText::new("Ctrl+Enter salva · Esc cancela")
+                        RichText::new(t("kanban.board.edit_hint"))
                             .font(theme::regular(10.5))
                             .color(palette.text_tertiary),
                     );
@@ -646,7 +645,11 @@ impl BoardView {
                             ui.set_opacity(0.6);
                         }
                         if text.trim().is_empty() {
-                            ui.label(RichText::new("Cartão vazio").italics().color(palette.text_tertiary));
+                            ui.label(
+                                RichText::new(t("kanban.board.empty_card"))
+                                    .italics()
+                                    .color(palette.text_tertiary),
+                            );
                         } else {
                             host.render_markdown(ui, &text, &self.path);
                         }
@@ -702,9 +705,9 @@ impl BoardView {
             );
             let timer = timer
                 .on_hover_text(if running {
-                    "Parar o cronômetro"
+                    t("kanban.board.stop_timer")
                 } else {
-                    "Iniciar o cronômetro"
+                    t("kanban.board.start_timer")
                 })
                 .on_hover_cursor(CursorIcon::PointingHand);
             if timer.clicked() {
@@ -731,41 +734,41 @@ impl BoardView {
         }
         egui::Popup::context_menu(&response).show(|ui| {
             ui.set_max_width(230.0);
-            if widgets::menu_item(ui, icons::INFO, "Detalhes e tempo", false) {
+            if widgets::menu_item(ui, icons::INFO, t("kanban.board.details_and_time"), false) {
                 actions.push(Action::ShowDetail(lane, index));
             }
             if running {
-                if widgets::menu_item(ui, icons::STOP, "Parar o cronômetro", false) {
+                if widgets::menu_item(ui, icons::STOP, t("kanban.board.stop_timer"), false) {
                     actions.push(Action::StopTimer);
                 }
-            } else if widgets::menu_item(ui, icons::PLAY, "Iniciar o cronômetro", false) {
+            } else if widgets::menu_item(ui, icons::PLAY, t("kanban.board.start_timer"), false) {
                 actions.push(Action::StartTimer(lane, index));
             }
             ui.separator();
-            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Editar", false) {
+            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, t("kanban.board.edit"), false) {
                 actions.push(Action::StartEdit(lane, index));
             }
             if card.check.is_some() {
                 let label = if card.done() {
-                    "Marcar como pendente"
+                    t("kanban.board.mark_pending")
                 } else {
-                    "Marcar como feito"
+                    t("kanban.board.mark_done")
                 };
                 if widgets::menu_item(ui, icons::CHECK_SQUARE, label, false) {
                     actions.push(Action::Toggle(lane, index));
                 }
             }
-            if widgets::menu_item(ui, icons::COPY, "Duplicar", false) {
+            if widgets::menu_item(ui, icons::COPY, t("kanban.board.duplicate"), false) {
                 actions.push(Action::Duplicate(lane, index));
             }
-            if widgets::menu_item(ui, icons::COPY, "Copiar texto", false) {
+            if widgets::menu_item(ui, icons::COPY, t("kanban.board.copy_text"), false) {
                 ui.ctx().copy_text(card.text.clone());
             }
-            if widgets::menu_item(ui, icons::ARCHIVE, "Arquivar", false) {
+            if widgets::menu_item(ui, icons::ARCHIVE, t("kanban.board.archive_card"), false) {
                 actions.push(Action::Archive(lane, index));
             }
             ui.separator();
-            if widgets::menu_item(ui, icons::TRASH, "Excluir cartão", true) {
+            if widgets::menu_item(ui, icons::TRASH, t("kanban.board.delete_card"), true) {
                 actions.push(Action::Delete(lane, index));
             }
         });
@@ -852,31 +855,41 @@ impl BoardView {
         );
         let menu_rect = Rect::from_center_size(pos2(rect.max.x - 14.0, rect.center().y), vec2(24.0, 24.0));
         let mut menu_ui = ui.new_child(UiBuilder::new().max_rect(menu_rect));
-        let menu = widgets::icon_button_ex(&mut menu_ui, icons::DOTS_THREE, "Opções da coluna", 24.0, None);
+        let menu = widgets::icon_button_ex(
+            &mut menu_ui,
+            icons::DOTS_THREE,
+            t("kanban.board.column_options"),
+            24.0,
+            None,
+        );
         egui::Popup::menu(&menu).show(|ui| {
-            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Renomear", false) {
+            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, t("kanban.board.rename"), false) {
                 actions.push(Action::StartRename(lane));
             }
-            if widgets::menu_item(ui, icons::PLUS, "Adicionar cartão", false) {
+            if widgets::menu_item(ui, icons::PLUS, t("kanban.board.add_card"), false) {
                 actions.push(Action::StartAdd(lane));
             }
             let label = if complete {
-                "Desmarcar como concluída"
+                t("kanban.board.unmark_complete")
             } else {
-                "Marcar cartões como concluídos"
+                t("kanban.board.mark_cards_complete")
             };
             if widgets::menu_item(ui, icons::CHECK_CIRCLE, label, false) {
                 actions.push(Action::ToggleComplete(lane));
             }
-            if widgets::menu_item(ui, icons::ARCHIVE, "Arquivar cartões feitos", false) {
+            if widgets::menu_item(ui, icons::ARCHIVE, t("kanban.board.archive_done"), false) {
                 actions.push(Action::ArchiveDone(lane));
             }
-            let label = if collapsed { "Expandir" } else { "Recolher" };
+            let label = if collapsed {
+                t("kanban.board.expand")
+            } else {
+                t("kanban.board.collapse")
+            };
             if widgets::menu_item(ui, icons::CARET_DOWN, label, false) {
                 actions.push(Action::ToggleCollapse(lane));
             }
             ui.separator();
-            if widgets::menu_item(ui, icons::TRASH, "Excluir coluna", true) {
+            if widgets::menu_item(ui, icons::TRASH, t("kanban.board.delete_column"), true) {
                 actions.push(Action::AskDeleteLane(lane));
             }
         });
@@ -922,12 +935,12 @@ impl BoardView {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new(format!("Excluir a coluna e {} cartões?", cards.len()))
+                        RichText::new(tn("kanban.board.delete_column_confirm", cards.len() as u64, &[]))
                             .font(theme::medium(12.5))
                             .color(palette.red),
                     );
                     ui.horizontal(|ui| {
-                        if widgets::Button::primary("Excluir")
+                        if widgets::Button::primary(t("kanban.board.delete"))
                             .tint(palette.red)
                             .small()
                             .show(ui)
@@ -935,7 +948,11 @@ impl BoardView {
                         {
                             actions.push(Action::DeleteLane(lane));
                         }
-                        if widgets::Button::new("Cancelar").small().show(ui).clicked() {
+                        if widgets::Button::new(t("kanban.board.cancel"))
+                            .small()
+                            .show(ui)
+                            .clicked()
+                        {
                             actions.push(Action::CancelDeleteLane);
                         }
                     });
@@ -944,7 +961,7 @@ impl BoardView {
         ui.add_space(6.0);
         if collapsed {
             ui.label(
-                RichText::new(format!("{} cartões recolhidos", cards.len()))
+                RichText::new(tn("kanban.board.collapsed_cards", cards.len() as u64, &[]))
                     .font(theme::regular(12.0))
                     .color(palette.text_tertiary),
             );
@@ -974,9 +991,9 @@ impl BoardView {
                     ui.add_space(8.0);
                     ui.vertical_centered(|ui| {
                         let text = if cards.is_empty() {
-                            "Sem cartões"
+                            t("kanban.board.no_cards")
                         } else {
-                            "Nenhum cartão no filtro"
+                            t("kanban.board.no_cards_in_filter")
                         };
                         ui.label(
                             RichText::new(text)
@@ -1014,7 +1031,7 @@ impl BoardView {
         } else {
             let response = ui.add(
                 egui::Label::new(
-                    RichText::new(format!("{}  Adicionar cartão", icons::PLUS))
+                    RichText::new(format!("{}  {}", icons::PLUS, t("kanban.board.add_card")))
                         .font(theme::medium(12.5))
                         .color(palette.text_secondary),
                 )
@@ -1050,7 +1067,7 @@ impl BoardView {
                 let edit = ui.add(
                     TextEdit::multiline(text)
                         .id(id)
-                        .hint_text("Título do cartão")
+                        .hint_text(t("kanban.board.card_title_hint"))
                         .desired_rows(2)
                         .desired_width(f32::INFINITY)
                         .frame(Frame::NONE)
@@ -1064,14 +1081,18 @@ impl BoardView {
                 }
             });
         ui.horizontal(|ui| {
-            if widgets::Button::primary("Adicionar").small().show(ui).clicked() {
+            if widgets::Button::primary(t("kanban.board.add"))
+                .small()
+                .show(ui)
+                .clicked()
+            {
                 actions.push(Action::CommitAdd);
             }
-            if widgets::icon_button(ui, icons::X, "Cancelar (Esc)").clicked() {
+            if widgets::icon_button(ui, icons::X, t("kanban.board.cancel_esc")).clicked() {
                 actions.push(Action::CancelAdd);
             }
             ui.label(
-                RichText::new("Enter adiciona · Shift+Enter quebra linha")
+                RichText::new(t("kanban.board.add_hint"))
                     .font(theme::regular(10.5))
                     .color(palette.text_tertiary),
             );
@@ -1089,7 +1110,7 @@ impl BoardView {
                 let edit = child.add(
                     TextEdit::singleline(title)
                         .id(id)
-                        .hint_text("Nome da coluna")
+                        .hint_text(t("kanban.board.column_name_hint"))
                         .desired_width(f32::INFINITY)
                         .font(theme::semibold(13.5)),
                 );
@@ -1106,10 +1127,18 @@ impl BoardView {
                 }
                 child.add_space(6.0);
                 child.horizontal(|ui| {
-                    if widgets::Button::primary("Criar coluna").small().show(ui).clicked() {
+                    if widgets::Button::primary(t("kanban.board.create_column"))
+                        .small()
+                        .show(ui)
+                        .clicked()
+                    {
                         actions.push(Action::CommitNewLane);
                     }
-                    if widgets::Button::new("Cancelar").small().show(ui).clicked() {
+                    if widgets::Button::new(t("kanban.board.cancel"))
+                        .small()
+                        .show(ui)
+                        .clicked()
+                    {
                         actions.push(Action::CancelNewLane);
                     }
                 });
@@ -1126,7 +1155,7 @@ impl BoardView {
                 ui.painter().text(
                     outer.center(),
                     Align2::CENTER_CENTER,
-                    format!("{}  Nova coluna", icons::PLUS),
+                    format!("{}  {}", icons::PLUS, t("kanban.board.new_column")),
                     theme::medium(13.0),
                     palette.text_secondary,
                 );
@@ -1186,7 +1215,7 @@ impl BoardView {
                             ui.set_opacity(0.75);
                             host.render_markdown(ui, &decorate(&card.text), &self.path);
                             ui.horizontal(|ui| {
-                                if widgets::Button::new("Restaurar")
+                                if widgets::Button::new(t("kanban.board.restore"))
                                     .icon(icons::ARROW_COUNTER_CLOCKWISE)
                                     .small()
                                     .show(ui)
@@ -1194,7 +1223,7 @@ impl BoardView {
                                 {
                                     actions.push(Action::Restore(index));
                                 }
-                                if widgets::icon_button(ui, icons::TRASH, "Excluir").clicked() {
+                                if widgets::icon_button(ui, icons::TRASH, t("kanban.board.delete")).clicked() {
                                     actions.push(Action::DeleteArchived(index));
                                 }
                             });
@@ -1249,8 +1278,8 @@ impl FileView for BoardView {
             widgets::empty_state(
                 ui,
                 icons::KANBAN,
-                "Quadro vazio",
-                "Crie a primeira coluna com \"Nova coluna\".",
+                t("kanban.board.empty_board"),
+                t("kanban.board.empty_board_hint"),
             );
         }
         let mut lane_target: Option<usize> = None;

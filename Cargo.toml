@@ -22,6 +22,7 @@ excalidraw-format = { path = "sooth/crates/excalidraw-format" }
 sooth-recordings = { path = "sooth/crates/sooth-recordings" }
 sooth-screen = { path = "sooth/crates/sooth-screen" }
 sooth-time = { path = "sooth/crates/sooth-time" }
+sooth-i18n = { path = "sooth/crates/sooth-i18n" }
 anyhow = "1"
 rusqlite = { version = "0.40", features = ["bundled"] }
 thiserror = "2"

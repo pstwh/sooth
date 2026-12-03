@@ -1,0 +1,6 @@
+[tray]
+recording_title = "sooth · recording"
+show = "Show sooth"
+stop_recording = "Stop recording"
+start_recording = "Start recording"
+quit = "Quit"

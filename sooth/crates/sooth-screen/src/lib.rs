@@ -4,6 +4,7 @@ mod encode;
 mod frame;
 #[cfg(windows)]
 mod gdi;
+mod i18n;
 #[cfg(target_os = "linux")]
 mod portal;
 #[cfg(target_os = "linux")]
@@ -16,6 +17,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::i18n::tf;
 
 pub use detect::{Detector, Tuning, Verdict};
 pub use disk::free_bytes;
@@ -301,7 +304,7 @@ where
                     progress.saved.fetch_add(1, Ordering::Relaxed);
                 }
                 Some(Err(err)) => {
-                    emitter.emit(Event::Failed(format!("não foi possível salvar a captura: {err}")));
+                    emitter.emit(Event::Failed(tf("screen.save_failed", &[("error", &err)])));
                     return;
                 }
             }

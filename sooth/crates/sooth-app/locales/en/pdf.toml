@@ -1,0 +1,11 @@
+[pdf]
+html_lang = "en"
+style_default = "Default"
+origin_builtin = "built-in"
+origin_global = "global"
+origin_vault = "vault"
+origin_snippet = "Obsidian snippet"
+no_browser = "no compatible browser found (Chrome, Chromium, Brave, Edge or Vivaldi); set SOOTH_PDF_BROWSER"
+browser_failed = "could not open the browser: {error}"
+timeout = "the browser took too long to generate the PDF"
+not_generated = "the browser did not generate the PDF"

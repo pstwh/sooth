@@ -6,6 +6,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::services::legacy_import::{self as kb, Imported, KbData};
 use crate::views::recordings::size_label;
 
@@ -58,7 +59,7 @@ impl ImportState {
 
 pub fn open(app: &mut App) {
     if app.vault.is_none() {
-        app.error("Abra um cofre antes de importar.");
+        app.error(t("import.open_vault_first"));
         return;
     }
     let path = kb::candidates()
@@ -104,7 +105,7 @@ fn start(app: &mut App) {
         for recording in pending {
             let message = match kb::import_recording(&recording, &root, copy_media) {
                 Ok(imported) => Message::Recording(Box::new(imported)),
-                Err(err) => Message::Failed(format!("gravação {}: {err}", recording.id)),
+                Err(err) => Message::Failed(tf("import.recording_failed", &[("id", &recording.id), ("error", &err)])),
             };
             if tx.send(message).is_err() {
                 return;
@@ -193,9 +194,8 @@ pub fn poll(app: &mut App) {
     if done && let Some(state) = app.import.as_ref() {
         let ok = state.done.saturating_sub(state.failures.len());
         app.notify(match ok {
-            0 => "Nenhuma gravação nova na aplicação legada".to_string(),
-            1 => "1 gravação importada da aplicação legada".to_string(),
-            n => format!("{n} gravações importadas da aplicação legada"),
+            0 => t("import.nothing_imported").to_string(),
+            n => tn("import.imported", n as u64, &[]),
         });
     }
 }
@@ -238,25 +238,22 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     ui.set_width(520.0);
                     ui.label(
-                        RichText::new("Importar da aplicação legada")
+                        RichText::new(t("import.title"))
                             .font(theme::bold(18.0))
                             .color(palette.text),
                     );
                     ui.label(
-                        RichText::new(
-                            "Cada gravação vira uma nota de reunião com a transcrição. O banco da aplicação legada \
-                             é lido a partir de uma cópia e nunca é alterado.",
-                        )
-                        .font(theme::regular(12.5))
-                        .color(palette.text_secondary),
+                        RichText::new(t("import.description"))
+                            .font(theme::regular(12.5))
+                            .color(palette.text_secondary),
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        let response = widgets::text_field(ui, "kb-db", &mut state.path, "arquivo .db", 380.0);
+                        let response = widgets::text_field(ui, "kb-db", &mut state.path, t("import.db_file"), 380.0);
                         if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             reload = true;
                         }
-                        if widgets::Button::new("Escolher…").small().show(ui).clicked() {
+                        if widgets::Button::new(t("import.choose")).small().show(ui).clicked() {
                             pick = true;
                         }
                     });
@@ -264,19 +261,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     if loading {
                         ui.horizontal(|ui| {
                             ui.add(egui::Spinner::new().size(14.0));
-                            ui.label(RichText::new("Lendo o banco…").color(palette.text_secondary));
+                            ui.label(RichText::new(t("import.reading")).color(palette.text_secondary));
                         });
                     }
                     if let Some(err) = &state.error {
                         ui.label(RichText::new(err).font(theme::regular(12.5)).color(palette.red));
                     }
                     if state.data.is_none() && !loading && state.error.is_none() {
-                        ui.label(
-                            RichText::new(
-                                "Nenhum banco encontrado. Indique o arquivo .db da aplicação legada.",
-                            )
-                            .color(palette.text_secondary),
-                        );
+                        ui.label(RichText::new(t("import.no_database")).color(palette.text_secondary));
                     }
                     let pending = state.pending();
                     if let Some(data) = &state.data {
@@ -292,21 +284,22 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 26.0;
-                                    stat(ui, pending.len().to_string(), "gravações novas");
-                                    stat(ui, transcribed.to_string(), "transcritas");
-                                    stat(ui, screens.to_string(), "telas");
-                                    stat(ui, data.cards.iter().filter(|c| !c.archived).count().to_string(), "cards");
+                                    stat(ui, pending.len().to_string(), t("import.stat_new"));
+                                    stat(ui, transcribed.to_string(), t("import.stat_transcribed"));
+                                    stat(ui, screens.to_string(), t("import.stat_screens"));
+                                    stat(
+                                        ui,
+                                        data.cards.iter().filter(|c| !c.archived).count().to_string(),
+                                        t("import.stat_cards"),
+                                    );
                                 });
                                 let skipped = data.recordings.len() - pending.len();
                                 let mut details = Vec::new();
                                 if skipped > 0 {
-                                    details.push(format!("{skipped} já importadas"));
+                                    details.push(tf("import.already_imported", &[("count", &skipped)]));
                                 }
                                 if here < pending.len() {
-                                    details.push(format!(
-                                        "{} sem áudio neste computador (a transcrição vem mesmo assim)",
-                                        pending.len() - here
-                                    ));
+                                    details.push(tf("import.without_audio", &[("count", &(pending.len() - here))]));
                                 }
                                 if !details.is_empty() {
                                     ui.add_space(4.0);
@@ -320,27 +313,23 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         ui.add_space(10.0);
                         widgets::form_row(
                             ui,
-                            "Copiar áudio e telas",
-                            &format!(
-                                "{} para a pasta de gravações do sooth. Desligado, aponta para os arquivos da aplicação legada",
-                                size_label(bytes)
-                            ),
+                            t("import.copy_media"),
+                            &tf("import.copy_media_detail", &[("size", &size_label(bytes))]),
                             |ui| {
                                 widgets::toggle(ui, &mut copy_media);
                             },
                         );
-                        widgets::form_row(
-                            ui,
-                            "Importar os cards",
-                            "Quadro, histórico e tempo de cada card viram um quadro kanban no cofre",
-                            |ui| {
-                                widgets::toggle(ui, &mut import_cards);
-                            },
-                        );
+                        widgets::form_row(ui, t("import.import_cards"), t("import.import_cards_detail"), |ui| {
+                            widgets::toggle(ui, &mut import_cards);
+                        });
                     }
                     if running || state.finished {
                         ui.add_space(10.0);
-                        let fraction = if state.total == 0 { 1.0 } else { state.done as f32 / state.total as f32 };
+                        let fraction = if state.total == 0 {
+                            1.0
+                        } else {
+                            state.done as f32 / state.total as f32
+                        };
                         ui.horizontal(|ui| {
                             let width = ui.available_width() - 90.0;
                             widgets::progress_bar(ui, fraction, palette.accent, width);
@@ -357,13 +346,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(16.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if state.finished {
-                            if widgets::Button::primary("Concluir").show(ui).clicked() {
+                            if widgets::Button::primary(t("import.finish")).show(ui).clicked() {
                                 close = true;
                             }
                             return;
                         }
                         let can = state.data.is_some() && !running && !loading;
-                        let label = if pending.is_empty() { "Nada novo" } else { "Importar" };
+                        let label = if pending.is_empty() {
+                            t("import.nothing_new")
+                        } else {
+                            t("import.import")
+                        };
                         if widgets::Button::primary(label)
                             .icon(icons::DOWNLOAD_SIMPLE)
                             .enabled(can && (!pending.is_empty() || import_cards))
@@ -372,7 +365,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         {
                             go = true;
                         }
-                        if !running && widgets::Button::new("Cancelar").show(ui).clicked() {
+                        if !running && widgets::Button::new(t("import.cancel")).show(ui).clicked() {
                             close = true;
                         }
                         if running {
@@ -390,7 +383,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     if pick
         && let Some(file) = rfd::FileDialog::new()
-            .add_filter("Banco de dados", &["db"])
+            .add_filter(t("import.database_filter"), &["db"])
             .set_directory(
                 kb::candidates()
                     .first()

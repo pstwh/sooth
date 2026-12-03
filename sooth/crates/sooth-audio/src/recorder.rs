@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use oggopus::OggOpusWriter;
 
+use crate::i18n::t;
 use crate::{capture, devices, mixer};
 
 const STEREO_BITRATE: i32 = 48_000;
@@ -13,13 +14,13 @@ const MONO_BITRATE: i32 = 32_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecorderError {
-    #[error("já existe uma gravação em andamento")]
+    #[error("{}", crate::i18n::t("audio.busy"))]
     Busy,
-    #[error("nenhuma gravação em andamento")]
+    #[error("{}", crate::i18n::t("audio.idle"))]
     Idle,
-    #[error("nenhum microfone encontrado")]
+    #[error("{}", crate::i18n::t("audio.no_microphone"))]
     NoMicrophone,
-    #[error("falha na captura de áudio: {0}")]
+    #[error("{}", crate::i18n::tf("audio.capture_failed", &[("error", &.0)]))]
     Capture(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -154,7 +155,7 @@ impl Recorder {
 
         let mic = capture::start(
             &mic_source,
-            "microfone",
+            t("audio.stream_microphone"),
             stop.clone(),
             paused.clone(),
             self.levels.mic.clone(),
@@ -163,7 +164,7 @@ impl Recorder {
         let sys = devices::default_monitor().and_then(|monitor| {
             capture::start(
                 &monitor,
-                "sistema",
+                t("audio.stream_system"),
                 stop.clone(),
                 paused.clone(),
                 self.levels.sys.clone(),

@@ -9,6 +9,8 @@ use libpulse_binding::stream::Direction;
 use libpulse_simple_binding::Simple;
 use oggopus::OpusFileReader;
 
+use crate::i18n::t;
+
 const PLAYBACK_RATE: u32 = 48_000;
 const CHUNK_FRAMES: usize = 960;
 
@@ -115,7 +117,7 @@ fn open_output() -> Option<Simple> {
         "sooth",
         Direction::Playback,
         None,
-        "reprodução",
+        t("audio.stream_playback"),
         &spec,
         None,
         Some(&attr),

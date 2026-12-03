@@ -11,6 +11,7 @@ use sooth_api::egui::{
 };
 use sooth_api::{FileView, Host, icons, theme, widgets};
 
+use crate::i18n::{t, tf};
 use crate::images::{self, ImageStore};
 use crate::model::{self, Canvas, Edge, Node, NodeKind, Side};
 
@@ -270,7 +271,7 @@ impl CanvasView {
                 }
                 Err(err) => self.error = Some(err),
             },
-            Err(err) => self.error = Some(format!("Não foi possível ler o canvas: {err}")),
+            Err(err) => self.error = Some(tf("canvas.view.read_failed", &[("error", &err)])),
         }
         self.loaded_modified = host.modified(&self.path);
         self.dirty = false;
@@ -480,7 +481,7 @@ impl CanvasView {
             None => Rect::from_center_size(self.view_center(), vec2(500.0, 360.0)),
         };
         let id = self.next_id();
-        self.add_node(Node::new_group(&id, "Grupo", rect));
+        self.add_node(Node::new_group(&id, t("canvas.default_group"), rect));
     }
 
     fn add_file(&mut self, file: &Path) {
@@ -918,7 +919,11 @@ impl CanvasView {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            format!("{} {} não encontrado", icons::FILE_DASHED, file_name(file)),
+            format!(
+                "{} {}",
+                icons::FILE_DASHED,
+                tf("canvas.view.file_missing", &[("name", &file_name(file))])
+            ),
             theme::regular(13.0),
             palette.text_tertiary,
         );
@@ -1059,7 +1064,7 @@ impl CanvasView {
                 self.drag = Drag::None;
             }
             egui::Popup::context_menu(&response).show(|ui| {
-                if widgets::menu_item(ui, icons::COPY, "Duplicar", false) {
+                if widgets::menu_item(ui, icons::COPY, t("canvas.view.duplicate"), false) {
                     if !self.selection.contains(&id) {
                         self.select(&id, false);
                     }
@@ -1067,11 +1072,11 @@ impl CanvasView {
                 }
                 if kind == NodeKind::File
                     && let Some(file) = node.file()
-                    && widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, "Abrir arquivo", false)
+                    && widgets::menu_item(ui, icons::ARROW_SQUARE_OUT, t("canvas.view.open_file"), false)
                 {
                     host.open(Path::new(&file), true);
                 }
-                if widgets::menu_item(ui, icons::TRASH, "Excluir", true) {
+                if widgets::menu_item(ui, icons::TRASH, t("canvas.view.delete"), true) {
                     if !self.selection.contains(&id) {
                         self.select(&id, false);
                     }
@@ -1371,33 +1376,31 @@ impl CanvasView {
             .inner_margin(Margin::symmetric(8, 6))
             .show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if widgets::icon_button_ex(ui, icons::NOTE, "Adicionar cartão (duplo clique no vazio)", 30.0, None)
-                    .clicked()
-                {
+                if widgets::icon_button_ex(ui, icons::NOTE, t("canvas.view.add_card"), 30.0, None).clicked() {
                     let center = self.view_center();
                     self.add_text_at(center);
                 }
-                if widgets::icon_button_ex(ui, icons::FILE_TEXT, "Adicionar nota do cofre", 30.0, None).clicked() {
+                if widgets::icon_button_ex(ui, icons::FILE_TEXT, t("canvas.view.add_note"), 30.0, None).clicked() {
                     self.picker = Some(Picker {
                         kind: PickerKind::Note,
                         query: String::new(),
                         files: Vec::new(),
                     });
                 }
-                if widgets::icon_button_ex(ui, icons::IMAGE, "Adicionar mídia ou arquivo", 30.0, None).clicked() {
+                if widgets::icon_button_ex(ui, icons::IMAGE, t("canvas.view.add_media"), 30.0, None).clicked() {
                     self.picker = Some(Picker {
                         kind: PickerKind::Media,
                         query: String::new(),
                         files: Vec::new(),
                     });
                 }
-                if widgets::icon_button_ex(ui, icons::SELECTION, "Agrupar (ou criar grupo)", 30.0, None).clicked() {
+                if widgets::icon_button_ex(ui, icons::SELECTION, t("canvas.view.group"), 30.0, None).clicked() {
                     self.add_group();
                 }
                 let (icon, tip, color) = if self.dirty {
-                    (icons::FLOPPY_DISK, "Salvar agora (Ctrl+S)", palette.orange)
+                    (icons::FLOPPY_DISK, t("canvas.view.save_now"), palette.orange)
                 } else {
-                    (icons::CHECK_CIRCLE, "Salvo", palette.green)
+                    (icons::CHECK_CIRCLE, t("canvas.view.saved"), palette.green)
                 };
                 if widgets::icon_button_ex(ui, icon, tip, 30.0, Some(color)).clicked()
                     && let Err(err) = self.save(host)
@@ -1433,7 +1436,7 @@ impl CanvasView {
                         .circle_stroke(rect.center(), 12.0, Stroke::new(2.0, palette.accent));
                 }
                 if response
-                    .on_hover_text("Sem cor")
+                    .on_hover_text(t("canvas.view.no_color"))
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked()
                 {
@@ -1454,10 +1457,18 @@ impl CanvasView {
                 let (sep, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
                 ui.painter()
                     .vline(sep.center().x, sep.y_range(), Stroke::new(1.0, palette.separator));
-                if widgets::icon_button_ex(ui, icons::COPY, "Duplicar (Ctrl+D)", 30.0, None).clicked() {
+                if widgets::icon_button_ex(ui, icons::COPY, t("canvas.view.duplicate_shortcut"), 30.0, None).clicked() {
                     self.duplicate();
                 }
-                if widgets::icon_button_ex(ui, icons::TRASH, "Excluir (Del)", 30.0, Some(palette.red)).clicked() {
+                if widgets::icon_button_ex(
+                    ui,
+                    icons::TRASH,
+                    t("canvas.view.delete_shortcut"),
+                    30.0,
+                    Some(palette.red),
+                )
+                .clicked()
+                {
                     self.delete_selection();
                 }
             });
@@ -1479,7 +1490,7 @@ impl CanvasView {
             .inner_margin(Margin::symmetric(6, 4))
             .show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_MINUS, "Diminuir zoom").clicked() {
+                if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_MINUS, t("canvas.view.zoom_out")).clicked() {
                     self.zoom_at(1.0 / 1.2, self.viewport.center());
                 }
                 let label = format!("{:.0}%", self.scale() * 100.0);
@@ -1488,21 +1499,21 @@ impl CanvasView {
                         egui::Label::new(RichText::new(label).font(theme::mono(12.0)).color(palette.text))
                             .sense(Sense::click()),
                     )
-                    .on_hover_text("Voltar para 100% (Ctrl+0)")
+                    .on_hover_text(t("canvas.view.zoom_reset"))
                     .clicked()
                 {
                     self.zoom_at(1.0 / self.scale(), self.viewport.center());
                 }
-                if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_PLUS, "Aumentar zoom").clicked() {
+                if widgets::icon_button(ui, icons::MAGNIFYING_GLASS_PLUS, t("canvas.view.zoom_in")).clicked() {
                     self.zoom_at(1.2, self.viewport.center());
                 }
-                if widgets::icon_button(ui, icons::CORNERS_OUT, "Ajustar à tela (Shift+1)").clicked() {
+                if widgets::icon_button(ui, icons::CORNERS_OUT, t("canvas.view.zoom_fit")).clicked() {
                     self.fit();
                 }
-                if widgets::icon_button(ui, icons::ARROW_U_UP_LEFT, "Desfazer (Ctrl+Z)").clicked() {
+                if widgets::icon_button(ui, icons::ARROW_U_UP_LEFT, t("canvas.view.undo")).clicked() {
                     self.undo();
                 }
-                if widgets::icon_button(ui, icons::ARROW_U_UP_RIGHT, "Refazer (Ctrl+Shift+Z)").clicked() {
+                if widgets::icon_button(ui, icons::ARROW_U_UP_RIGHT, t("canvas.view.redo")).clicked() {
                     self.redo();
                 }
             });
@@ -1531,15 +1542,21 @@ impl CanvasView {
         let mut chosen: Option<PathBuf> = None;
         let mut close = false;
         let title = match picker.kind {
-            PickerKind::Note => "Adicionar nota ao canvas",
-            PickerKind::Media => "Adicionar mídia ou arquivo",
+            PickerKind::Note => t("canvas.view.picker_note_title"),
+            PickerKind::Media => t("canvas.view.picker_media_title"),
         };
         let modal = egui::Modal::new(Id::unique(("canvas-picker", &self.path))).show(ui.ctx(), |ui| {
             ui.set_width(480.0);
             ui.label(RichText::new(title).font(theme::bold(17.0)).color(palette.text));
             ui.add_space(6.0);
             let picker = self.picker.as_mut().expect("picker");
-            let field = widgets::search_field(ui, "canvas-picker-search", &mut picker.query, "Buscar no cofre", 480.0);
+            let field = widgets::search_field(
+                ui,
+                "canvas-picker-search",
+                &mut picker.query,
+                t("canvas.view.search_vault"),
+                480.0,
+            );
             field.request_focus();
             ui.add_space(6.0);
             let mut matches: Vec<(i64, &PathBuf)> = picker
@@ -1555,7 +1572,7 @@ impl CanvasView {
             }
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 if matches.is_empty() {
-                    widgets::empty_state(ui, icons::MAGNIFYING_GLASS, "Nada encontrado", "");
+                    widgets::empty_state(ui, icons::MAGNIFYING_GLASS, t("canvas.view.nothing_found"), "");
                 }
                 for (_, path) in matches.into_iter().take(200) {
                     let text = path.to_string_lossy().to_string();
@@ -1573,7 +1590,7 @@ impl CanvasView {
             });
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::Button::new("Cancelar").show(ui).clicked() {
+                if widgets::Button::new(t("canvas.view.cancel")).show(ui).clicked() {
                     close = true;
                 }
             });
@@ -1641,9 +1658,9 @@ impl FileView for CanvasView {
         {
             let mut retry = false;
             ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                widgets::empty_state(ui, icons::WARNING, "Não foi possível abrir o canvas", &err);
+                widgets::empty_state(ui, icons::WARNING, t("canvas.view.open_failed"), &err);
                 ui.vertical_centered(|ui| {
-                    if widgets::Button::new("Tentar novamente").show(ui).clicked() {
+                    if widgets::Button::new(t("canvas.view.retry")).show(ui).clicked() {
                         retry = true;
                     }
                 });
@@ -1710,7 +1727,7 @@ impl FileView for CanvasView {
             outer.text(
                 area.center(),
                 Align2::CENTER_CENTER,
-                "Clique duas vezes para criar um cartão",
+                t("canvas.view.empty_hint"),
                 theme::medium(14.0),
                 palette.text_tertiary,
             );
@@ -1750,7 +1767,7 @@ impl FileView for CanvasView {
             return Ok(());
         }
         host.write(&self.path, self.canvas.serialize().as_bytes())
-            .map_err(|e| format!("Não foi possível salvar o canvas: {e}"))?;
+            .map_err(|e| tf("canvas.view.save_failed", &[("error", &e)]))?;
         self.dirty = false;
         self.error = None;
         self.loaded_modified = host.modified(&self.path);

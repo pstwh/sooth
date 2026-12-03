@@ -3,6 +3,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{icons, widgets};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::services::sync::Operation;
 use crate::workspace::TabKind;
 
@@ -12,26 +13,21 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
         ui.set_min_height(26.0);
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Controle de versão")
+            RichText::new(t("git.title"))
                 .font(theme::medium(13.5))
                 .color(palette.text_secondary),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if app.sync.busy() {
                 ui.add(egui::Spinner::new().size(13.0));
-            } else if widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, "Atualizar", 22.0, None).clicked() {
+            } else if widgets::icon_button_ex(ui, icons::ARROW_CLOCKWISE, t("git.refresh"), 22.0, None).clicked() {
                 app.load_sync_settings();
                 app.refresh_git_status();
             }
         });
     });
     if !sooth_sync::Git::available() {
-        widgets::empty_state(
-            ui,
-            icons::GIT_BRANCH,
-            "git não encontrado",
-            "Instale o git para sincronizar o cofre.",
-        );
+        widgets::empty_state(ui, icons::GIT_BRANCH, t("git.not_found"), t("git.not_found_hint"));
         return;
     }
     if !app.sync_ui.is_repo {
@@ -69,7 +65,7 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
                     );
                 }
             });
-            let remote = status.remote_url.clone().unwrap_or_else(|| "sem remoto".into());
+            let remote = status.remote_url.clone().unwrap_or_else(|| t("git.no_remote").into());
             ui.add(
                 egui::Label::new(
                     RichText::new(remote)
@@ -80,7 +76,7 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
             );
             if let Some(at) = app.sync_ui.last_sync {
                 ui.label(
-                    RichText::new(format!("Última sincronização às {}", at.format("%H:%M")))
+                    RichText::new(tf("git.last_sync", &[("time", &at.format(t("git.time_format")))]))
                         .font(theme::regular(11.0))
                         .color(palette.text_tertiary),
                 );
@@ -92,7 +88,10 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
     ui.add_space(6.0);
     ui.add(
         TextEdit::multiline(&mut app.sync_ui.message)
-            .hint_text(format!("Mensagem (padrão: {})", app.sync_ui.settings.commit_message))
+            .hint_text(tf(
+                "git.message_hint",
+                &[("default", &app.sync_ui.settings.commit_message)],
+            ))
             .desired_rows(2)
             .desired_width(ui.available_width())
             .font(theme::regular(12.5)),
@@ -100,24 +99,24 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let message = (!app.sync_ui.message.trim().is_empty()).then(|| app.sync_ui.message.clone());
-        if widgets::Button::primary("Sincronizar")
+        if widgets::Button::primary(t("git.sync"))
             .icon(icons::ARROWS_CLOCKWISE)
             .small()
             .enabled(!busy)
             .show(ui)
-            .on_hover_text("Commit, pull e push (Ctrl+Shift+S)")
+            .on_hover_text(t("git.sync_tooltip"))
             .clicked()
         {
             app.run_sync(Operation::Sync { message, auto: false });
         }
-        if widgets::icon_button_ex(ui, icons::GIT_COMMIT, "Commit (Ctrl+Shift+M)", 24.0, None).clicked() && !busy {
+        if widgets::icon_button_ex(ui, icons::GIT_COMMIT, t("git.commit_tooltip"), 24.0, None).clicked() && !busy {
             let message = (!app.sync_ui.message.trim().is_empty()).then(|| app.sync_ui.message.clone());
             app.run_sync(Operation::Commit { message });
         }
-        if widgets::icon_button_ex(ui, icons::CLOUD_ARROW_DOWN, "Pull", 24.0, None).clicked() && !busy {
+        if widgets::icon_button_ex(ui, icons::CLOUD_ARROW_DOWN, t("git.pull_tooltip"), 24.0, None).clicked() && !busy {
             app.run_sync(Operation::Pull);
         }
-        if widgets::icon_button_ex(ui, icons::CLOUD_ARROW_UP, "Push (Ctrl+Shift+P)", 24.0, None).clicked() && !busy {
+        if widgets::icon_button_ex(ui, icons::CLOUD_ARROW_UP, t("git.push_tooltip"), 24.0, None).clicked() && !busy {
             app.run_sync(Operation::Push);
         }
     });
@@ -137,22 +136,26 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(icons::WARNING).font(theme::icon_fill(15.0)).color(palette.orange));
+                            ui.label(
+                                RichText::new(icons::WARNING)
+                                    .font(theme::icon_fill(15.0))
+                                    .color(palette.orange),
+                            );
                             let title = if app.sync_ui.conflicts.is_empty() {
-                                "Mescla pronta para concluir".to_string()
+                                t("git.merge_ready").to_string()
                             } else {
-                                format!("{} arquivo(s) em conflito", app.sync_ui.conflicts.len())
+                                tn("git.files_in_conflict", app.sync_ui.conflicts.len() as u64, &[])
                             };
                             ui.label(RichText::new(title).font(theme::semibold(13.0)).color(palette.text));
                         });
                         ui.label(
-                            RichText::new("Os dois lados mudaram os mesmos arquivos. Compare as versões lado a lado e escolha o que fica.")
+                            RichText::new(t("git.conflict_explanation"))
                                 .font(theme::regular(12.0))
                                 .color(palette.text_secondary),
                         );
                         ui.add_space(6.0);
                         let width = ui.available_width();
-                        if widgets::Button::primary("Comparar e resolver")
+                        if widgets::Button::primary(t("git.compare_and_resolve"))
                             .icon(icons::GIT_DIFF)
                             .min_width(width)
                             .small()
@@ -165,13 +168,13 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
                 ui.add_space(8.0);
             }
             ui.label(
-                RichText::new(format!("Alterações  {}", status.changes.len()))
+                RichText::new(tf("git.changes", &[("count", &status.changes.len())]))
                     .font(theme::medium(13.0))
                     .color(palette.text_secondary),
             );
             if status.changes.is_empty() {
                 ui.label(
-                    RichText::new("Nada pendente.")
+                    RichText::new(t("git.nothing_pending"))
                         .font(theme::regular(12.0))
                         .color(palette.text_tertiary),
                 );
@@ -229,15 +232,20 @@ pub fn panel(app: &mut App, ui: &mut Ui) {
                     open = Some(git.vault_path(&change.path));
                 }
                 egui::Popup::context_menu(&response).show(|ui| {
-                    if widgets::menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Descartar alteração", true) {
+                    if widgets::menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, t("git.discard_change"), true) {
                         discard = Some(change.clone());
                     }
                 });
             }
-            let hidden = status.changes.iter().filter(|c| !c.conflicted()).count().saturating_sub(limit);
+            let hidden = status
+                .changes
+                .iter()
+                .filter(|c| !c.conflicted())
+                .count()
+                .saturating_sub(limit);
             if hidden > 0 {
                 ui.label(
-                    RichText::new(format!("e mais {hidden} arquivo(s)"))
+                    RichText::new(tn("git.more_files", hidden as u64, &[]))
                         .font(theme::regular(12.0))
                         .color(palette.text_tertiary),
                 );
@@ -260,13 +268,13 @@ fn not_a_repo(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     ui.add_space(8.0);
     ui.label(
-        RichText::new("Este cofre ainda não é um repositório git. Crie um e ligue a um repositório do GitHub para sincronizar como o plugin obsidian-git.")
+        RichText::new(t("git.not_a_repo"))
             .font(theme::regular(12.5))
             .color(palette.text_secondary),
     );
     ui.add_space(8.0);
     ui.label(
-        RichText::new("URL do remoto (opcional)")
+        RichText::new(t("git.remote_url_label"))
             .font(theme::regular(11.5))
             .color(palette.text_tertiary),
     );
@@ -274,11 +282,11 @@ fn not_a_repo(app: &mut App, ui: &mut Ui) {
         ui,
         "git-remote",
         &mut app.sync_ui.remote_input,
-        "git@github.com:voce/cofre.git",
+        t("git.remote_url_placeholder"),
         ui.available_width(),
     );
     ui.add_space(8.0);
-    if widgets::Button::primary("Criar repositório")
+    if widgets::Button::primary(t("git.create_repo"))
         .icon(icons::GIT_BRANCH)
         .show(ui)
         .clicked()
@@ -289,9 +297,9 @@ fn not_a_repo(app: &mut App, ui: &mut Ui) {
     if !app.sync_ui.settings.base_path.is_empty() {
         ui.add_space(8.0);
         ui.label(
-            RichText::new(format!(
-                "O obsidian-git deste cofre usa a subpasta \"{}\" como repositório.",
-                app.sync_ui.settings.base_path
+            RichText::new(tf(
+                "git.base_path_notice",
+                &[("folder", &app.sync_ui.settings.base_path)],
             ))
             .font(theme::regular(11.5))
             .color(palette.orange),
@@ -316,7 +324,11 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
     };
     let path = path.clone();
     let mut restore: Option<String> = None;
-    crate::views::center::page_header(ui, &format!("Histórico de {}", sooth_vault::stem_of(&path)), &path);
+    crate::views::center::page_header(
+        ui,
+        &tf("git.history_title", &[("name", &sooth_vault::stem_of(&path))]),
+        &path,
+    );
     ui.add_space(8.0);
     let available = ui.available_rect_before_wrap();
     let list_rect = egui::Rect::from_min_size(
@@ -327,7 +339,7 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
         ScrollArea::vertical().id_salt("history-list").show(ui, |ui| {
             if commits.is_empty() {
-                ui.label(RichText::new("Sem commits para este arquivo (ou carregando…)").color(palette.text_tertiary));
+                ui.label(RichText::new(t("git.history_empty")).color(palette.text_tertiary));
             }
             for (i, commit) in commits.iter().enumerate() {
                 let is_selected = *selected == Some(i);
@@ -366,7 +378,7 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(preview_rect), |ui| {
         if let Some(text) = preview.clone() {
             ui.horizontal(|ui| {
-                if widgets::Button::new("Restaurar esta versão")
+                if widgets::Button::new(t("git.restore_version"))
                     .icon(icons::ARROW_COUNTER_CLOCKWISE)
                     .small()
                     .show(ui)
@@ -374,7 +386,7 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
                 {
                     restore = Some(text.clone());
                 }
-                if widgets::Button::new("Copiar")
+                if widgets::Button::new(t("git.copy"))
                     .icon(icons::COPY)
                     .small()
                     .show(ui)
@@ -388,12 +400,7 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
                 crate::markdown::render::code_block(ui, "", &text, 14.0);
             });
         } else {
-            widgets::empty_state(
-                ui,
-                icons::GIT_COMMIT,
-                "Escolha uma versão",
-                "Veja o conteúdo e restaure se quiser.",
-            );
+            widgets::empty_state(ui, icons::GIT_COMMIT, t("git.pick_version"), t("git.pick_version_hint"));
         }
     });
     ui.allocate_rect(available, Sense::hover());
@@ -409,7 +416,7 @@ pub fn history_tab(app: &mut App, ui: &mut Ui, index: usize) {
                         note.reload(text.clone(), None);
                     }
                 }
-                app.notify("Versão restaurada (sincronize para registrar)");
+                app.notify(t("git.version_restored"));
             }
             Err(err) => app.error(err.to_string()),
         }

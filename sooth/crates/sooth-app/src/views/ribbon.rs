@@ -5,6 +5,7 @@ use sooth_audio::RecorderState;
 
 use crate::app::App;
 use crate::commands;
+use crate::i18n::{t, tf};
 use crate::workspace::TabKind;
 
 fn ribbon_button(
@@ -76,29 +77,22 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let mut run: Option<&str> = None;
             let mut plugin_run = None;
             let mut page_run: Option<(usize, sooth_api::Panel)> = None;
-            if ribbon_button(
-                ui,
-                icons::SIDEBAR_SIMPLE,
-                "Mostrar ou ocultar a barra lateral",
-                false,
-                None,
-                None,
-            ) {
+            if ribbon_button(ui, icons::SIDEBAR_SIMPLE, t("ribbon.toggle_sidebar"), false, None, None) {
                 app.settings.left_open = !app.settings.left_open;
                 app.save_settings();
             }
             ui.add_space(6.0);
-            if ribbon_button(ui, icons::MAGNIFYING_GLASS, "Troca rápida (Ctrl+O)", false, None, None) {
-                run = Some("switcher");
-            }
             if ribbon_button(
                 ui,
-                icons::CALENDAR_DOT,
-                "Nota de hoje (Ctrl+Shift+D)",
-                daily,
+                icons::MAGNIFYING_GLASS,
+                t("ribbon.quick_switcher"),
+                false,
                 None,
                 None,
             ) {
+                run = Some("switcher");
+            }
+            if ribbon_button(ui, icons::CALENDAR_DOT, t("ribbon.today"), daily, None, None) {
                 run = Some("daily");
             }
             if crate::views::briefing::available(app) {
@@ -106,7 +100,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 if ribbon_button(
                     ui,
                     icons::SUN,
-                    "Seu dia: resumo do que está previsto para hoje",
+                    t("ribbon.briefing"),
                     app.home == Some(crate::app::Home::Today),
                     None,
                     fresh.then_some(palette.orange),
@@ -114,15 +108,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     run = Some("briefing");
                 }
             }
-            if ribbon_button(ui, icons::GRAPH, "Grafo (Ctrl+G)", active == Some(1), None, None) {
+            if ribbon_button(ui, icons::GRAPH, t("ribbon.graph"), active == Some(1), None, None) {
                 run = Some("graph");
             }
             let status = app.transcription.status();
             let pending = status.pending.len() + usize::from(status.current.is_some());
             let label = if pending > 0 {
-                format!("Gravações · {pending} transcrevendo")
+                tf("ribbon.recordings_transcribing", &[("count", &pending)])
             } else {
-                "Gravações".to_string()
+                t("ribbon.recordings").to_string()
             };
             if ribbon_button(
                 ui,
@@ -175,16 +169,16 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                if ribbon_button(ui, icons::GEAR_SIX, "Ajustes (Ctrl+,)", active == Some(3), None, None) {
+                if ribbon_button(ui, icons::GEAR_SIX, t("ribbon.settings"), active == Some(3), None, None) {
                     run = Some("settings");
                 }
                 let recording = app.recording.snapshot().state != RecorderState::Idle;
                 let tooltip = if recording {
-                    "Parar e salvar a gravação (Ctrl+Shift+R)"
+                    t("ribbon.record_stop")
                 } else if app.settings.audio.auto_record {
-                    "Gravar (Ctrl+Shift+R) · gravação automática ligada"
+                    t("ribbon.record_auto")
                 } else {
-                    "Gravar (Ctrl+Shift+R) · entra na nota aberta ou vira uma nota de reunião"
+                    t("ribbon.record")
                 };
                 let icon = if recording { icons::STOP } else { icons::RECORD };
                 let dot = (app.settings.audio.auto_record && !recording).then_some(palette.accent);

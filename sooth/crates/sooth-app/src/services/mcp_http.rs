@@ -3,6 +3,8 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
+use crate::i18n::tf;
+
 pub fn binary_path() -> PathBuf {
     let name = format!("sooth-mcp{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
@@ -58,14 +60,14 @@ impl McpHttp {
         }
         let child = command
             .spawn()
-            .map_err(|e| format!("não foi possível iniciar o sooth-mcp: {e}"))?;
+            .map_err(|e| tf("mcp_http.start_failed", &[("error", &e)]))?;
         self.child = Some(child);
         self.vault = wanted;
         std::thread::sleep(std::time::Duration::from_millis(150));
         if self.running() {
             Ok(())
         } else {
-            Err(format!("o sooth-mcp encerrou; a porta {port} pode estar em uso"))
+            Err(tf("mcp_http.exited", &[("port", &port)]))
         }
     }
 

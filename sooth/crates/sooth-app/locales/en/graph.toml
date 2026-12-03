@@ -1,0 +1,9 @@
+[graph]
+stats = "{notes} notes · {links} links"
+filter_by_path = "Filter by path"
+tags = "Tags"
+attachments = "Attachments"
+unresolved = "Not created"
+orphans = "Orphans"
+depth = "Depth"
+fit = "Fit to view (double click)"

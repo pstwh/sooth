@@ -1,0 +1,9 @@
+[kanban_board]
+no_vault = "No vault open"
+already_imported = "The legacy app cards were already on the board"
+cards.one = "{count} card"
+cards.other = "{count} cards"
+work_periods.one = "{count} work period ({duration})"
+work_periods.other = "{count} work periods ({duration})"
+imported = "{cards} in {board}"
+imported_with_history = "{cards} in {board} and {periods}"

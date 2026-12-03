@@ -2,6 +2,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use sooth_api::egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
 
+use crate::i18n::{t, tf};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
     Top,
@@ -295,9 +297,9 @@ impl Canvas {
         if text.trim().is_empty() {
             return Ok(Canvas::default());
         }
-        let value: Value = serde_json::from_str(text).map_err(|e| format!("Canvas inválido: {e}"))?;
+        let value: Value = serde_json::from_str(text).map_err(|e| tf("canvas.model.invalid", &[("error", &e)]))?;
         let Value::Object(mut root) = value else {
-            return Err("Canvas inválido: esperado um objeto JSON".into());
+            return Err(t("canvas.model.not_an_object").into());
         };
         let take = |root: &mut Map<String, Value>, key: &str| -> Vec<Map<String, Value>> {
             match root.shift_remove(key) {

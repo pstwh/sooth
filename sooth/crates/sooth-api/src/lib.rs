@@ -7,8 +7,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 pub use egui;
+pub use sooth_i18n as i18n;
 
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 pub const ABI_SYMBOL: &[u8] = b"sooth_plugin_abi";
 pub const CREATE_SYMBOL: &[u8] = b"sooth_plugin_create";
@@ -213,6 +214,9 @@ pub trait FileView {
 pub trait Plugin {
     fn manifest(&self) -> Manifest;
     fn load(&mut self, _host: &mut dyn Host) {}
+    fn set_language(&mut self, code: &str) {
+        i18n::set_language_code(code);
+    }
     fn unload(&mut self, _host: &mut dyn Host) {}
     fn file_handlers(&self) -> Vec<FileHandler> {
         Vec::new()

@@ -95,7 +95,7 @@ impl Remote {
             let state = match remote.connect() {
                 Ok(connected) => State::Ready(connected),
                 Err(err) if err == mcp_client::LOGIN_REQUIRED => {
-                    State::Failed("precisa de login: conecte direto no assistente".into())
+                    State::Failed("login required: connect to it directly in the assistant".into())
                 }
                 Err(err) => State::Failed(err),
             };
@@ -159,7 +159,7 @@ impl Remote {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let State::Ready(connected) = &mut *state {
             match connected.client.call_tool(name, arguments, CALL_TIMEOUT) {
-                Err(err) if err.starts_with("o servidor encerrou") => {}
+                Err(err) if mcp_client::is_server_exited(&err) => {}
                 result => return result,
             }
         }
@@ -210,7 +210,7 @@ impl Extensions {
             if spec.transport == "sse" {
                 extensions
                     .skipped
-                    .push((name, "conexões SSE não passam pelo sooth".into()));
+                    .push((name, "SSE connections are not routed through sooth".into()));
                 continue;
             }
             if spec.transport != "http" && is_sooth_mcp(&spec.command) {
@@ -221,7 +221,7 @@ impl Extensions {
             if extensions.remotes.iter().any(|r| r.prefix == remote.prefix) {
                 extensions
                     .skipped
-                    .push((remote.name.clone(), format!("prefixo {} repetido", remote.prefix)));
+                    .push((remote.name.clone(), format!("duplicate prefix {}", remote.prefix)));
                 continue;
             }
             extensions.remotes.push(Arc::new(remote));

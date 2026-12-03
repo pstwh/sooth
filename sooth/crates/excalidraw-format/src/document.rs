@@ -132,7 +132,7 @@ fn split_sections(data: &str) -> HashMap<String, String> {
 }
 
 fn extract_drawing(after: &str) -> Result<(String, String), String> {
-    let fence_start = after.find("```").ok_or("bloco do desenho não encontrado")?;
+    let fence_start = after.find("```").ok_or("drawing block not found")?;
     let rest = &after[fence_start + 3..];
     let line_end = rest.find('\n').unwrap_or(rest.len());
     let language = rest[..line_end].trim().to_string();
@@ -141,7 +141,7 @@ fn extract_drawing(after: &str) -> Result<(String, String), String> {
     let close = body_and_rest
         .find("\n```")
         .or_else(|| body_and_rest.starts_with("```").then_some(0))
-        .ok_or("bloco do desenho sem fechamento")?;
+        .ok_or("drawing block is not closed")?;
     let body = &body_and_rest[..close];
     let after_close = &body_and_rest[close..];
     let after_close = after_close.trim_start_matches('\n');
@@ -149,7 +149,7 @@ fn extract_drawing(after: &str) -> Result<(String, String), String> {
     let after_close = after_close.trim_start_matches(['\n', '\r']);
     let tail = after_close.strip_prefix("%%").unwrap_or(after_close).to_string();
     let json = if language == "compressed-json" {
-        lzstring::decompress_from_base64(body).ok_or("não foi possível descomprimir o desenho")?
+        lzstring::decompress_from_base64(body).ok_or("could not decompress the drawing")?
     } else {
         let end = body.rfind('}').map(|i| i + 1).unwrap_or(body.len());
         body[..end].to_string()
@@ -176,7 +176,7 @@ impl Document {
                 let scene: Scene = if content.trim().is_empty() {
                     Scene::default()
                 } else {
-                    serde_json::from_str(content).map_err(|e| format!("JSON inválido: {e}"))?
+                    serde_json::from_str(content).map_err(|e| format!("invalid JSON: {e}"))?
                 };
                 Ok(Self {
                     scene,
@@ -223,7 +223,7 @@ impl Document {
         let sections = split_sections(sections_part);
         if !drawing_part.trim().is_empty() {
             let (json, tail) = extract_drawing(drawing_part)?;
-            document.scene = serde_json::from_str(&json).map_err(|e| format!("JSON inválido no desenho: {e}"))?;
+            document.scene = serde_json::from_str(&json).map_err(|e| format!("invalid JSON in drawing: {e}"))?;
             document.tail = tail;
         }
         if let Some(section) = sections.get("Element Links") {

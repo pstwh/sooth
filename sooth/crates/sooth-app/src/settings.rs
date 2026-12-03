@@ -117,7 +117,14 @@ pub fn cache_dir() -> PathBuf {
     data_dir().join("cache")
 }
 
-pub const DEFAULT_MEETINGS_FOLDER: &str = "Reuniões";
+pub const DEFAULT_MEETINGS_FOLDERS: [&str; 2] = ["Reuniões", "Meetings"];
+
+fn default_meetings_folder() -> &'static str {
+    match sooth_i18n::system_language() {
+        sooth_i18n::Language::Portuguese => "Reuniões",
+        sooth_i18n::Language::English => "Meetings",
+    }
+}
 
 pub fn default_plugin_dir() -> PathBuf {
     sooth_tools::host::default_plugin_dir()
@@ -148,11 +155,11 @@ impl Default for AudioSettings {
             screen_manual: false,
             min_seconds: 20,
             mix_mode: "stereo_split".into(),
-            meetings_folder: DEFAULT_MEETINGS_FOLDER.into(),
+            meetings_folder: default_meetings_folder().into(),
             auto_transcribe: false,
             stt_mode: "remote".into(),
             stt_url: "http://127.0.0.1:8765".into(),
-            stt_language: "pt".into(),
+            stt_language: sooth_i18n::system_language().code().into(),
             local_model: sooth_transcribe::local::DEFAULT_MODEL.into(),
             llama_bin: String::new(),
         }
@@ -180,6 +187,7 @@ pub struct AppSettings {
     pub vaults: Vec<String>,
     pub last_vault: Option<String>,
     pub theme: String,
+    pub language: String,
     pub plugin_dirs: Vec<String>,
     pub disabled_plugins: Vec<String>,
     pub editor_font_size: f32,
@@ -221,6 +229,7 @@ impl Default for AppSettings {
             vaults: Vec::new(),
             last_vault: None,
             theme: "system".into(),
+            language: "system".into(),
             plugin_dirs: Vec::new(),
             disabled_plugins: Vec::new(),
             editor_font_size: 15.0,

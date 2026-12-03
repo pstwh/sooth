@@ -1,0 +1,7 @@
+[workspace]
+graph = "Grafo"
+recordings = "Gravações"
+settings = "Ajustes"
+history = "Histórico · {note}"
+conflicts = "Conflitos"
+new_tab = "Nova aba"

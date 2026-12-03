@@ -276,7 +276,7 @@ pub fn apply(document: &mut Document, operations: &[Value]) -> Result<Value, Str
             "add" => {
                 let shape = op.get("type").and_then(Value::as_str).unwrap_or("rectangle");
                 if !matches!(shape, "rectangle" | "ellipse" | "diamond" | "text") {
-                    return Err(format!("operação {index}: tipo não suportado {shape}"));
+                    return Err(format!("operation {index}: unsupported type {shape}"));
                 }
                 let style = style_from(op);
                 let (x, y) = (field("x").unwrap_or(0.0), field("y").unwrap_or(0.0));
@@ -315,15 +315,15 @@ pub fn apply(document: &mut Document, operations: &[Value]) -> Result<Value, Str
                 let from = op
                     .get("from")
                     .and_then(Value::as_str)
-                    .ok_or(format!("operação {index}: falta from"))?;
+                    .ok_or(format!("operation {index}: missing from"))?;
                 let to = op
                     .get("to")
                     .and_then(Value::as_str)
-                    .ok_or(format!("operação {index}: falta to"))?;
+                    .ok_or(format!("operation {index}: missing to"))?;
                 let (from, to) = (resolve(&refs, from).to_string(), resolve(&refs, to).to_string());
                 let (Some(a), Some(b)) = (document.scene.find(&from).cloned(), document.scene.find(&to).cloned())
                 else {
-                    return Err(format!("operação {index}: elemento não encontrado"));
+                    return Err(format!("operation {index}: element not found"));
                 };
                 let mut style = style_from(op);
                 if op.get("arrowType").is_none() {
@@ -362,10 +362,10 @@ pub fn apply(document: &mut Document, operations: &[Value]) -> Result<Value, Str
                 let id = op
                     .get("id")
                     .and_then(Value::as_str)
-                    .ok_or(format!("operação {index}: falta id"))?;
+                    .ok_or(format!("operation {index}: missing id"))?;
                 let id = resolve(&refs, id).to_string();
                 let Some(element) = document.scene.find_mut(&id) else {
-                    return Err(format!("operação {index}: elemento {id} não encontrado"));
+                    return Err(format!("operation {index}: element {id} not found"));
                 };
                 if let Some(v) = field("x") {
                     element.x = v;
@@ -415,7 +415,7 @@ pub fn apply(document: &mut Document, operations: &[Value]) -> Result<Value, Str
                 let id = op
                     .get("id")
                     .and_then(Value::as_str)
-                    .ok_or(format!("operação {index}: falta id"))?;
+                    .ok_or(format!("operation {index}: missing id"))?;
                 let id = resolve(&refs, id).to_string();
                 let text = document.scene.find(&id).and_then(|e| e.bound_text_id());
                 for target in std::iter::once(id.clone()).chain(text) {
@@ -426,7 +426,7 @@ pub fn apply(document: &mut Document, operations: &[Value]) -> Result<Value, Str
                 }
                 counts.3 += 1;
             }
-            other => return Err(format!("operação {index}: op desconhecida {other}")),
+            other => return Err(format!("operation {index}: unknown op {other}")),
         }
     }
     let arrows: Vec<String> = document

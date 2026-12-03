@@ -1,0 +1,11 @@
+[audio]
+busy = "a recording is already in progress"
+idle = "no recording in progress"
+no_microphone = "no microphone found"
+capture_failed = "audio capture failed: {error}"
+stream_microphone = "microphone"
+stream_system = "system"
+stream_playback = "playback"
+default_device = "default"
+device_not_found = "audio device not found"
+unsupported_format = "unsupported audio format: {format}"

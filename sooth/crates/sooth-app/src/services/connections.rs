@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::i18n::t;
 use crate::services::terminal::{LaunchSpec, which};
 use crate::settings::{self, McpServer};
 
@@ -14,8 +15,25 @@ pub struct Agent {
     pub id: &'static str,
     pub name: &'static str,
     pub program: &'static str,
-    pub description: &'static str,
     pub install: &'static str,
+}
+
+impl Agent {
+    pub fn label(&self) -> &'static str {
+        if self.id == "custom" {
+            t("connections.agent_custom_name")
+        } else {
+            self.name
+        }
+    }
+
+    pub fn description(&self) -> &'static str {
+        match self.id {
+            "claude" => t("connections.agent_claude_description"),
+            "codex" => t("connections.agent_codex_description"),
+            _ => t("connections.agent_custom_description"),
+        }
+    }
 }
 
 pub const AGENTS: [Agent; 3] = [
@@ -23,21 +41,18 @@ pub const AGENTS: [Agent; 3] = [
         id: "claude",
         name: "Claude Code",
         program: "claude",
-        description: "O assistente da Anthropic. Lê e escreve no seu cofre e usa todas as conexões.",
         install: "npm install -g @anthropic-ai/claude-code",
     },
     Agent {
         id: "codex",
         name: "Codex",
         program: "codex",
-        description: "O assistente da OpenAI, com as mesmas conexões e o mesmo acesso ao cofre.",
         install: "npm install -g @openai/codex",
     },
     Agent {
         id: "custom",
-        name: "Outro comando",
+        name: "",
         program: "",
-        description: "Qualquer outro assistente de terminal, como Gemini ou OpenCode.",
         install: "",
     },
 ];
@@ -58,7 +73,7 @@ pub fn builtin(vault_root: &Path) -> McpServer {
         command: crate::services::mcp_http::binary_path().to_string_lossy().to_string(),
         args: vec!["--vault".into(), vault_root.to_string_lossy().to_string()],
         env: vec![("SOOTH_MCP_PROPOSE".into(), "1".into())],
-        description: "Suas notas, gravações, transcrições, tarefas e favoritos".into(),
+        description: t("connections.builtin_description").into(),
         ..Default::default()
     }
 }
@@ -197,14 +212,14 @@ pub fn system_prompt(vault_root: &Path, servers: &[McpServer]) -> String {
         })
         .collect();
     let mut prompt = format!(
-        "Você está rodando dentro do sooth, o segundo cérebro do usuário. O diretório atual é o cofre de notas \"{vault}\" (formato Obsidian: markdown, [[wikilinks]], frontmatter, desenhos .excalidraw.md). \
-O servidor MCP \"sooth\" dá acesso às notas, à busca, às gravações de áudio e suas transcrições, às tarefas, às tags e aos favoritos: prefira as ferramentas dele para buscar e ler o que o usuário já registrou antes de responder, e para criar ou editar notas e desenhos Excalidraw (read_drawing e edit_drawing). \
-Toda edição feita por ele vira uma sugestão que o usuário vê em prévia no sooth e aprova ou reprova: avise o usuário que a sugestão está esperando aprovação e não tente gravar os mesmos arquivos por outros meios. \
-Ao citar uma nota, use o formato [[Nome da nota]]. Responda no idioma do usuário."
+        "You are running inside sooth, the user's second brain. The current directory is the notes vault \"{vault}\" (Obsidian format: markdown, [[wikilinks]], frontmatter, .excalidraw.md drawings). \
+The \"sooth\" MCP server gives access to notes, search, audio recordings and their transcripts, tasks, tags and bookmarks: prefer its tools to search and read what the user has already written down before answering, and to create or edit notes and Excalidraw drawings (read_drawing and edit_drawing). \
+Every edit made through it becomes a suggestion that the user previews and approves or rejects in sooth: tell the user the suggestion is waiting for approval and do not try to write the same files by other means. \
+When citing a note, use the [[Note name]] format. Reply in the user's language."
     );
     if !others.is_empty() {
         prompt.push_str(&format!(
-            " Outras fontes conectadas pelo usuário, também disponíveis como servidores MCP: {}. Use-as quando a pergunta envolver essas fontes.",
+            " Other sources connected by the user, also available as MCP servers: {}. Use them when the question involves those sources.",
             others.join(", ")
         ));
     }
@@ -261,7 +276,7 @@ pub fn launch_spec(
     ];
     let (program, args) = match agent_id {
         "claude" => {
-            let program = which("claude").ok_or("o Claude Code não está instalado")?;
+            let program = which("claude").ok_or(t("connections.claude_not_installed"))?;
             (
                 program.to_string_lossy().to_string(),
                 vec![
@@ -273,7 +288,7 @@ pub fn launch_spec(
             )
         }
         "codex" => {
-            let program = which("codex").ok_or("o Codex não está instalado")?;
+            let program = which("codex").ok_or(t("connections.codex_not_installed"))?;
             let mut args = codex_args(servers);
             args.push("-c".into());
             args.push(format!("developer_instructions={}", toml_string(&prompt)));
@@ -281,7 +296,7 @@ pub fn launch_spec(
         }
         _ => {
             if custom.trim().is_empty() {
-                return Err("informe o comando a executar".into());
+                return Err(t("connections.command_required").into());
             }
             env.push(("SOOTH_SYSTEM_PROMPT".to_string(), prompt));
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
@@ -474,7 +489,7 @@ impl Probes {
         let inner = self.inner.clone();
         std::thread::spawn(move || {
             let result = match server.transport.as_str() {
-                "sse" => Err("conexões SSE são testadas pelo próprio assistente".to_string()),
+                "sse" => Err(t("connections.sse_tested_by_assistant").to_string()),
                 _ => probe(&server),
             };
             let probe = match result {
@@ -517,8 +532,6 @@ fn probe(server: &McpServer) -> Result<Vec<String>, String> {
 
 pub struct Preset {
     pub name: &'static str,
-    pub title: &'static str,
-    pub description: &'static str,
     pub icon: &'static str,
     pub transport: &'static str,
     pub url: &'static str,
@@ -526,11 +539,33 @@ pub struct Preset {
     pub header: Option<(&'static str, &'static str)>,
 }
 
+impl Preset {
+    pub fn title(&self) -> &'static str {
+        match self.name {
+            "notion" => "Notion",
+            "linear" => "Linear",
+            "github" => "GitHub",
+            "context7" => "Context7",
+            "arquivos" => t("connections.preset_files_title"),
+            _ => t("connections.preset_web_title"),
+        }
+    }
+
+    pub fn description(&self) -> &'static str {
+        match self.name {
+            "notion" => t("connections.preset_notion_description"),
+            "linear" => t("connections.preset_linear_description"),
+            "github" => t("connections.preset_github_description"),
+            "context7" => t("connections.preset_context7_description"),
+            "arquivos" => t("connections.preset_files_description"),
+            _ => t("connections.preset_web_description"),
+        }
+    }
+}
+
 pub const PRESETS: [Preset; 6] = [
     Preset {
         name: "notion",
-        title: "Notion",
-        description: "Páginas e bancos de dados do Notion",
         icon: sooth_api::icons::NOTEBOOK,
         transport: "http",
         url: "https://mcp.notion.com/mcp",
@@ -539,8 +574,6 @@ pub const PRESETS: [Preset; 6] = [
     },
     Preset {
         name: "linear",
-        title: "Linear",
-        description: "Issues e projetos do Linear",
         icon: sooth_api::icons::KANBAN,
         transport: "http",
         url: "https://mcp.linear.app/mcp",
@@ -549,8 +582,6 @@ pub const PRESETS: [Preset; 6] = [
     },
     Preset {
         name: "github",
-        title: "GitHub",
-        description: "Repositórios, issues e pull requests",
         icon: sooth_api::icons::GIT_BRANCH,
         transport: "http",
         url: "https://api.githubcopilot.com/mcp/",
@@ -559,8 +590,6 @@ pub const PRESETS: [Preset; 6] = [
     },
     Preset {
         name: "context7",
-        title: "Context7",
-        description: "Documentação atualizada de bibliotecas",
         icon: sooth_api::icons::BOOK_OPEN,
         transport: "http",
         url: "https://mcp.context7.com/mcp",
@@ -569,8 +598,6 @@ pub const PRESETS: [Preset; 6] = [
     },
     Preset {
         name: "arquivos",
-        title: "Arquivos",
-        description: "Pastas do computador além do cofre",
         icon: sooth_api::icons::FOLDER_OPEN,
         transport: "stdio",
         url: "",
@@ -579,8 +606,6 @@ pub const PRESETS: [Preset; 6] = [
     },
     Preset {
         name: "web",
-        title: "Web",
-        description: "Ler páginas da internet",
         icon: sooth_api::icons::GLOBE,
         transport: "stdio",
         url: "",
@@ -613,7 +638,7 @@ pub fn from_preset(preset: &Preset) -> McpServer {
             .header
             .map(|(k, v)| vec![(k.to_string(), v.to_string())])
             .unwrap_or_default(),
-        description: preset.description.into(),
+        description: preset.description().into(),
         ..Default::default()
     }
 }

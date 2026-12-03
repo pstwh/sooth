@@ -113,11 +113,11 @@ impl PluginTools {
         let found = version();
         if found != TOOLS_VERSION {
             return Err(format!(
-                "ferramentas na versão {found}, o sooth usa a {TOOLS_VERSION}: reinstale o plugin"
+                "plugin tools are version {found}, sooth uses {TOOLS_VERSION}: reinstall the plugin"
             ));
         }
         let described: Value =
-            serde_json::from_str(&take_string(describe(), free)).map_err(|e| format!("descrição inválida: {e}"))?;
+            serde_json::from_str(&take_string(describe(), free)).map_err(|e| format!("invalid description: {e}"))?;
         if let Some(error) = described.get("error").and_then(Value::as_str) {
             return Err(error.to_string());
         }

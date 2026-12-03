@@ -14,8 +14,12 @@ sooth-tools = { workspace = true, features = ["host"] }
 sooth-vault.workspace = true
 sooth-recordings.workspace = true
 sooth-time.workspace = true
+sooth-i18n.workspace = true
 excalidraw-format.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 chrono.workspace = true
 regex.workspace = true
+
+[build-dependencies]
+sooth-i18n.workspace = true

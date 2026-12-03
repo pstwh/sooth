@@ -8,6 +8,7 @@ host = []
 
 [dependencies]
 egui.workspace = true
+sooth-i18n.workspace = true
 epaint = { version = "=0.37.0", default-features = false, features = ["bytemuck", "default_fonts", "color_fonts", "monochrome_emoji_fonts"] }
 smallvec = { version = "1", features = ["union", "const_generics", "const_new"] }
 ahash = { version = "0.8", default-features = false, features = ["std", "runtime-rng", "no-rng"] }

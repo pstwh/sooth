@@ -1,0 +1,5 @@
+[sync]
+git_not_found = "git not found: {error}"
+conflicts_remaining = "There are still files in conflict."
+invalid_destination = "invalid destination"
+resolve_conflicts_first = "Resolve the conflicts first: {files}"

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use sooth_api::MergeOutcome;
 
+use crate::i18n::{tf, tn};
 use crate::model::{Board, Card, Lane};
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -16,23 +17,23 @@ pub struct Stats {
 
 impl Stats {
     pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} cartões iguais", self.same)];
+        let mut parts = vec![tn("kanban.merge.same", self.same as u64, &[])];
         if self.ours_only > 0 {
-            parts.push(format!("{} só na sua versão", self.ours_only));
+            parts.push(tf("kanban.merge.ours_only", &[("count", &self.ours_only)]));
         }
         if self.theirs_only > 0 {
-            parts.push(format!("{} só na remota", self.theirs_only));
+            parts.push(tf("kanban.merge.theirs_only", &[("count", &self.theirs_only)]));
         }
         if self.toggled > 0 {
-            parts.push(format!("{} com a marcação atualizada", self.toggled));
+            parts.push(tf("kanban.merge.toggled", &[("count", &self.toggled)]));
         }
         if self.removed > 0 {
-            parts.push(format!("{} removidos", self.removed));
+            parts.push(tn("kanban.merge.removed", self.removed as u64, &[]));
         }
         if self.lanes_added > 0 {
-            parts.push(format!("{} colunas novas da remota", self.lanes_added));
+            parts.push(tn("kanban.merge.lanes_added", self.lanes_added as u64, &[]));
         }
-        format!("Mesclado: {}", parts.join(", "))
+        tf("kanban.merge.summary", &[("parts", &parts.join(", "))])
     }
 }
 
@@ -201,7 +202,7 @@ mod tests {
         assert!(merged.lanes[0].cards[0].done());
         assert_eq!(texts(1), vec!["dois"]);
         assert_eq!(merged.lanes[2].title, "Novo");
-        assert!(outcome.summary.starts_with("Mesclado:"));
+        assert!(outcome.summary.starts_with("Merged:"));
     }
 
     #[test]

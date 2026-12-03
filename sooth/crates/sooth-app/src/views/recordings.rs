@@ -11,6 +11,7 @@ use sooth_recordings::Session;
 use sooth_vault::{FileKind, Vault, parse};
 
 use crate::app::App;
+use crate::i18n::{t, tf, tn};
 use crate::views::center::page_header;
 use crate::views::dialogs::Dialog;
 use crate::workspace::{Tab, TabKind};
@@ -30,9 +31,12 @@ pub fn size_label(bytes: u64) -> String {
 
 pub fn sizes_tooltip(audio: u64, frames: u64) -> String {
     if frames == 0 {
-        format!("Áudio: {}", size_label(audio))
+        tf("recordings.sizes_audio", &[("audio", &size_label(audio))])
     } else {
-        format!("Áudio: {} · telas: {}", size_label(audio), size_label(frames))
+        tf(
+            "recordings.sizes_audio_screens",
+            &[("audio", &size_label(audio)), ("screens", &size_label(frames))],
+        )
     }
 }
 
@@ -40,9 +44,9 @@ pub fn copy_transcript(app: &mut App, ctx: &egui::Context, session: &Session) {
     match session.transcript_text().filter(|t| !t.trim().is_empty()) {
         Some(text) => {
             ctx.copy_text(text);
-            app.notify("Transcrição copiada");
+            app.notify(t("recordings.transcript_copied"));
         }
-        None => app.error("Não foi possível ler a transcrição desta gravação."),
+        None => app.error(t("recordings.transcript_unreadable")),
     }
 }
 
@@ -205,7 +209,7 @@ impl App {
             return;
         }
         let Some(session) = sooth_recordings::load(id) else {
-            self.error("Esta gravação não está neste computador.");
+            self.error(t("recordings.not_on_this_computer"));
             return;
         };
         let insert_at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
@@ -229,17 +233,17 @@ impl App {
                 }
                 self.recordings_list.remove(id);
                 self.invalidate_sessions();
-                self.notify(format!("Gravação movida para {}", path.display()));
+                self.notify(tf("recordings.moved_to_trash", &[("path", &path.display())]));
             }
-            Err(err) => self.error(format!("Não foi possível apagar a gravação: {err}")),
+            Err(err) => self.error(tf("recordings.delete_failed", &[("error", &err)])),
         }
     }
 
     pub fn move_recording_out(&mut self, audio: &str) -> Result<String, String> {
-        let vault = self.vault.as_ref().ok_or("Nenhum cofre aberto")?;
+        let vault = self.vault.as_ref().ok_or(t("recordings.no_vault"))?;
         let abs = vault.abs(audio);
         if !abs.exists() {
-            return Err(format!("{audio} não existe"));
+            return Err(tf("recordings.file_missing", &[("path", &audio)]));
         }
         let name = sooth_vault::name_of(audio).to_string();
         let from_name = started_from_name(&name);
@@ -337,7 +341,7 @@ impl App {
     }
 
     pub fn move_all_recordings_out(&mut self, audios: Vec<String>) {
-        let mut moved = 0;
+        let mut moved: u64 = 0;
         let mut failed = Vec::new();
         for audio in audios {
             match self.move_recording_out(&audio) {
@@ -346,12 +350,15 @@ impl App {
             }
         }
         if failed.is_empty() {
-            self.notify(format!("{moved} gravações movidas para fora do cofre"));
+            self.notify(tn("recordings.moved_out", moved, &[]));
         } else {
-            self.error(format!(
-                "{moved} movidas, {} falharam: {}",
-                failed.len(),
-                failed.join("; ")
+            self.error(tf(
+                "recordings.moved_out_partial",
+                &[
+                    ("moved", &moved),
+                    ("failed", &failed.len()),
+                    ("errors", &failed.join("; ")),
+                ],
             ));
         }
     }
@@ -371,14 +378,10 @@ enum Action {
 fn header(app: &mut App, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
-        page_header(
-            ui,
-            "Gravações",
-            "Áudio e telas ficam neste computador, fora do cofre. A transcrição vai para a nota.",
-        );
+        page_header(ui, t("recordings.title"), t("recordings.subtitle"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if app.recording.is_idle() {
-                if widgets::Button::new("Gravar")
+                if widgets::Button::new(t("recordings.record"))
                     .icon(icons::RECORD)
                     .icon_color(palette.red)
                     .show(ui)
@@ -388,7 +391,7 @@ fn header(app: &mut App, ui: &mut Ui) {
                     let result = app.recording.start_manual();
                     app.recording_action(result);
                 }
-            } else if widgets::Button::primary("Parar")
+            } else if widgets::Button::primary(t("recordings.stop"))
                 .icon(icons::STOP)
                 .tint(palette.red)
                 .show(ui)
@@ -418,7 +421,7 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                     let title = if session.title.trim().is_empty() {
                         session
                             .started()
-                            .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                            .map(|d| d.format(t("recordings.datetime_format")).to_string())
                             .unwrap_or_else(|| session.id.clone())
                     } else {
                         session.title.clone()
@@ -432,14 +435,14 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                     .clicked()
                 },
                 |ui| {
-                    if widgets::icon_button(ui, icons::TRASH, "Apagar").clicked() {
+                    if widgets::icon_button(ui, icons::TRASH, t("recordings.delete")).clicked() {
                         actions.push(Action::Trash(session.id.clone()));
                     }
-                    if widgets::icon_button(ui, icons::ARROW_SQUARE_OUT, "Abrir").clicked() {
+                    if widgets::icon_button(ui, icons::ARROW_SQUARE_OUT, t("recordings.open")).clicked() {
                         actions.push(Action::Open(session.id.clone()));
                     }
                     if session.transcript.is_some()
-                        && widgets::icon_button(ui, icons::COPY, "Copiar a transcrição").clicked()
+                        && widgets::icon_button(ui, icons::COPY, t("recordings.copy_transcript")).clicked()
                     {
                         actions.push(Action::CopyTranscript(Box::new(session.clone())));
                     }
@@ -447,9 +450,9 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                         ui.add(egui::Spinner::new().size(14.0));
                     } else if local.is_some()
                         && widgets::Button::new(if session.transcript.is_some() {
-                            "Transcrever de novo"
+                            t("recordings.transcribe_again")
                         } else {
-                            "Transcrever"
+                            t("recordings.transcribe")
                         })
                         .icon(icons::TEXT_ALIGN_LEFT)
                         .small()
@@ -459,10 +462,20 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                         actions.push(Action::Transcribe(url.clone()));
                     }
                     if session.transcript.is_some() {
-                        widgets::chip(ui, "transcrita", palette.green, palette.soft(palette.green));
+                        widgets::chip(
+                            ui,
+                            t("recordings.transcribed"),
+                            palette.green,
+                            palette.soft(palette.green),
+                        );
                     }
                     if session.origin == "auto" {
-                        widgets::chip(ui, "reunião", palette.accent, palette.soft(palette.accent));
+                        widgets::chip(
+                            ui,
+                            t("recordings.meeting"),
+                            palette.accent,
+                            palette.soft(palette.accent),
+                        );
                     }
                     if !session.frames.is_empty() {
                         ui.label(
@@ -498,7 +511,7 @@ fn session_row(app: &mut App, ui: &mut Ui, row: &RecordingRow, busy: bool, actio
                 }
                 None => {
                     ui.label(
-                        RichText::new("O áudio desta gravação está em outro computador.")
+                        RichText::new(t("recordings.audio_elsewhere"))
                             .font(theme::regular(12.0))
                             .color(palette.text_tertiary),
                     );
@@ -568,24 +581,23 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let total_bytes = app.recordings_list.bytes;
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
-        widgets::search_field(ui, "recordings-search", &mut filter, "Filtrar gravações", 260.0);
+        widgets::search_field(ui, "recordings-search", &mut filter, t("recordings.filter"), 260.0);
         ui.label(
-            RichText::new(format!(
-                "{} gravações · {} sem transcrição · {}",
-                shown.len(),
-                pending.len(),
-                size_label(total_bytes)
+            RichText::new(tn(
+                "recordings.summary",
+                shown.len() as u64,
+                &[("pending", &pending.len()), ("size", &size_label(total_bytes))],
             ))
             .font(theme::regular(12.0))
             .color(palette.text_secondary),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::icon_button(ui, icons::FOLDER_OPEN, "Abrir a pasta das gravações").clicked() {
+            if widgets::icon_button(ui, icons::FOLDER_OPEN, t("recordings.open_folder")).clicked() {
                 let _ = std::fs::create_dir_all(sooth_recordings::root());
                 crate::media::open_external(&sooth_recordings::root());
             }
             if !pending.is_empty()
-                && widgets::Button::new("Transcrever pendentes")
+                && widgets::Button::new(t("recordings.transcribe_pending"))
                     .icon(icons::TEXT_ALIGN_LEFT)
                     .small()
                     .show(ui)
@@ -615,17 +627,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             ui,
                             |ui| {
                                 ui.label(
-                                    RichText::new(format!(
-                                        "{} {} áudios ainda estão dentro do cofre",
-                                        icons::WARNING,
-                                        legacy.len()
+                                    RichText::new(tn(
+                                        "recordings.legacy_inside_vault",
+                                        legacy.len() as u64,
+                                        &[("icon", &icons::WARNING)],
                                     ))
                                     .font(theme::semibold(13.0))
                                     .color(palette.text),
                                 );
                             },
                             |ui| {
-                                if widgets::Button::primary("Mover todos para fora do cofre")
+                                if widgets::Button::primary(t("recordings.move_all_out"))
                                     .small()
                                     .show(ui)
                                     .clicked()
@@ -635,12 +647,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                             },
                         );
                         ui.label(
-                            RichText::new(
-                                "O áudio vai para a pasta de gravações deste computador; a nota troca o embed \
-                                 pelo link da gravação e mantém a transcrição.",
-                            )
-                            .font(theme::regular(12.0))
-                            .color(palette.text_secondary),
+                            RichText::new(t("recordings.move_out_explanation"))
+                                .font(theme::regular(12.0))
+                                .color(palette.text_secondary),
                         );
                         ui.add_space(4.0);
                         for audio in &legacy {
@@ -651,12 +660,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                                         .color(palette.text),
                                 );
                                 if legacy_transcribed(vault, audio) {
-                                    widgets::chip(ui, "transcrita", palette.green, palette.soft(palette.green));
+                                    widgets::chip(
+                                        ui,
+                                        t("recordings.transcribed"),
+                                        palette.green,
+                                        palette.soft(palette.green),
+                                    );
                                 }
                                 if ui
                                     .add(
                                         egui::Label::new(
-                                            RichText::new("mover").font(theme::regular(12.0)).color(palette.accent),
+                                            RichText::new(t("recordings.move"))
+                                                .font(theme::regular(12.0))
+                                                .color(palette.accent),
                                         )
                                         .sense(Sense::click()),
                                     )
@@ -676,8 +692,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 widgets::empty_state(
                     ui,
                     icons::WAVEFORM,
-                    "Nenhuma gravação",
-                    "Use o botão Gravar ou ligue a gravação automática em Ajustes.",
+                    t("recordings.empty_title"),
+                    t("recordings.empty_hint"),
                 );
             }
             let width = ui.available_width();
@@ -730,7 +746,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Action::Trash(id) => app.dialog = Some(Dialog::ConfirmDeleteRecording(id)),
             Action::CopyTranscript(session) => copy_transcript(app, ui.ctx(), &session),
             Action::MoveOut(audio) => match app.move_recording_out(&audio) {
-                Ok(_) => app.notify(format!("{} movida para fora do cofre", sooth_vault::name_of(&audio))),
+                Ok(_) => app.notify(tf(
+                    "recordings.moved_out_one",
+                    &[("name", &sooth_vault::name_of(&audio))],
+                )),
                 Err(err) => app.error(err),
             },
             Action::MoveAllOut(audios) => app.move_all_recordings_out(audios),

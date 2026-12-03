@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
+use crate::i18n::{t, tf};
 use crate::services::connections::{self, toml_string};
 use crate::services::terminal::which;
 use crate::settings::McpServer;
@@ -55,12 +56,12 @@ fn with_images(message: &str, images: &[PathBuf]) -> String {
     }
     let list: Vec<String> = images.iter().map(|p| format!("- {}", p.display())).collect();
     let message = if message.trim().is_empty() {
-        "Veja a imagem anexada."
+        t("side_chat.see_attached_image")
     } else {
         message
     };
     format!(
-        "{message}\n\nImagens coladas pelo usuário nesta mensagem (abra cada uma com a ferramenta Read antes de responder):\n{}",
+        "{message}\n\nImages pasted by the user in this message (open each one with the Read tool before answering):\n{}",
         list.join("\n")
     )
 }
@@ -68,21 +69,21 @@ fn with_images(message: &str, images: &[PathBuf]) -> String {
 pub fn tool_label(name: &str) -> String {
     let short = name.rsplit("__").next().unwrap_or(name);
     match short {
-        "read_drawing" => "Lendo o desenho".into(),
-        "edit_drawing" => "Preparando uma sugestão no desenho".into(),
-        "read_note" => "Lendo a nota".into(),
-        "search_notes" => "Buscando nas notas".into(),
-        "list_notes" | "Glob" => "Procurando arquivos".into(),
-        "edit_note" | "append_to_note" | "create_note" | "set_properties" => "Preparando uma sugestão na nota".into(),
-        "recent_activity" => "Vendo a atividade recente".into(),
-        "related_notes" => "Vendo notas relacionadas".into(),
-        "list_tasks" => "Vendo as tarefas".into(),
-        "get_transcript" | "list_recordings" | "recording_screens" => "Consultando gravações".into(),
-        "time_report" => "Consultando o tempo registrado".into(),
-        "work_context" => "Reunindo o que foi feito".into(),
-        "Read" => "Lendo um arquivo".into(),
-        "Grep" => "Procurando no texto".into(),
-        other => format!("Usando {other}"),
+        "read_drawing" => t("side_chat.tool_read_drawing").into(),
+        "edit_drawing" => t("side_chat.tool_edit_drawing").into(),
+        "read_note" => t("side_chat.tool_read_note").into(),
+        "search_notes" => t("side_chat.tool_search_notes").into(),
+        "list_notes" | "Glob" => t("side_chat.tool_find_files").into(),
+        "edit_note" | "append_to_note" | "create_note" | "set_properties" => t("side_chat.tool_edit_note").into(),
+        "recent_activity" => t("side_chat.tool_recent_activity").into(),
+        "related_notes" => t("side_chat.tool_related_notes").into(),
+        "list_tasks" => t("side_chat.tool_list_tasks").into(),
+        "get_transcript" | "list_recordings" | "recording_screens" => t("side_chat.tool_recordings").into(),
+        "time_report" => t("side_chat.tool_time_report").into(),
+        "work_context" => t("side_chat.tool_work_context").into(),
+        "Read" => t("side_chat.tool_read_file").into(),
+        "Grep" => t("side_chat.tool_grep").into(),
+        other => tf("side_chat.tool_other", &[("tool", &other)]),
     }
 }
 
@@ -134,7 +135,7 @@ pub fn parse_claude(line: &str) -> Vec<ChatEvent> {
             let message = value
                 .get("result")
                 .and_then(Value::as_str)
-                .unwrap_or("o assistente encerrou com erro");
+                .unwrap_or(t("side_chat.exited_with_error"));
             events.push(ChatEvent::Failed(message.to_string()));
         }
         _ => {}
@@ -175,7 +176,7 @@ pub fn parse_codex(line: &str) -> Vec<ChatEvent> {
                 .get("message")
                 .or_else(|| value.pointer("/error/message"))
                 .and_then(Value::as_str)
-                .unwrap_or("o assistente encerrou com erro");
+                .unwrap_or(t("side_chat.exited_with_error"));
             events.push(ChatEvent::Failed(message.to_string()));
         }
         _ => {}
@@ -185,12 +186,11 @@ pub fn parse_codex(line: &str) -> Vec<ChatEvent> {
 
 fn context_prompt(base: String, active: Option<&str>) -> String {
     let mut prompt = base;
-    prompt.push_str(
-        " Você está no painel lateral do sooth: responda de forma curta e direta, em poucos parágrafos ou tópicos.",
-    );
+    prompt
+        .push_str(" You are in sooth's side panel: answer briefly and directly, in a few paragraphs or bullet points.");
     if let Some(path) = active {
         prompt.push_str(&format!(
-            " O usuário está com o arquivo \"{path}\" aberto agora. Quando ele disser isto, aqui, esta nota ou este desenho, é desse arquivo que está falando. Para desenhos Excalidraw use read_drawing e edit_drawing; para notas use read_note e as ferramentas de edição de nota."
+            " The user has the file \"{path}\" open right now. When they say this, here, this note or this drawing, they mean that file. For Excalidraw drawings use read_drawing and edit_drawing; for notes use read_note and the note editing tools."
         ));
     }
     prompt
@@ -201,8 +201,8 @@ impl SideChat {
         let dir = images_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-        let buffer =
-            image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, rgba).ok_or("imagem inválida")?;
+        let buffer = image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, rgba)
+            .ok_or(t("side_chat.invalid_image"))?;
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let mut path = dir.join(format!("{stamp}.png"));
         let mut counter = 2;
@@ -300,8 +300,8 @@ impl SideChat {
                     .skip_while(|a| *a != "--mcp-config")
                     .nth(1)
                     .cloned()
-                    .ok_or("configuração MCP ausente")?;
-                let mut command = Command::new(which("claude").ok_or("o Claude Code não está instalado")?);
+                    .ok_or(t("side_chat.mcp_config_missing"))?;
+                let mut command = Command::new(which("claude").ok_or(t("side_chat.claude_not_installed"))?);
                 command
                     .arg("-p")
                     .arg(with_images(message, images))
@@ -332,7 +332,7 @@ impl SideChat {
                 command
             }
             "codex" => {
-                let mut command = Command::new(which("codex").ok_or("o Codex não está instalado")?);
+                let mut command = Command::new(which("codex").ok_or(t("side_chat.codex_not_installed"))?);
                 command
                     .arg("exec")
                     .args(["--json", "--skip-git-repo-check", "--sandbox", "read-only"])
@@ -348,14 +348,14 @@ impl SideChat {
                     command.arg("resume").arg(session);
                 }
                 let text = if message.trim().is_empty() {
-                    "Veja a imagem anexada."
+                    t("side_chat.see_attached_image")
                 } else {
                     message
                 };
                 command.arg(text);
                 command
             }
-            _ => return Err("o painel funciona com o Claude Code ou o Codex".into()),
+            _ => return Err(t("side_chat.unsupported_agent").into()),
         };
         command.current_dir(vault_root);
         for (key, value) in &spec.env {
@@ -419,7 +419,7 @@ impl SideChat {
                 .is_some_and(|t| !t.user && t.text.is_empty() && t.tools.is_empty())
                 && self.error.is_none()
             {
-                self.error = Some("o assistente não respondeu".into());
+                self.error = Some(t("side_chat.no_answer").into());
             }
         }
     }
@@ -441,7 +441,7 @@ fn spawn(
         let mut child = match spawned {
             Ok(child) => child,
             Err(e) => {
-                let _ = tx.send(ChatEvent::Failed(format!("não foi possível iniciar o assistente: {e}")));
+                let _ = tx.send(ChatEvent::Failed(tf("side_chat.start_failed", &[("error", &e)])));
                 let _ = tx.send(ChatEvent::Done);
                 ctx.request_repaint();
                 return;
@@ -502,7 +502,7 @@ mod tests {
             parse_claude(message),
             vec![
                 ChatEvent::Message("Pronto".into()),
-                ChatEvent::Tool("Preparando uma sugestão no desenho".into())
+                ChatEvent::Tool(tool_label("edit_drawing"))
             ]
         );
         let failure = r#"{"type":"result","is_error":true,"result":"sem login","session_id":"abc"}"#;

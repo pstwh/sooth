@@ -1,0 +1,8 @@
+[welcome]
+tagline = "Your notes in markdown, compatible with Obsidian, with recording and transcription."
+indexing = "Indexing {path}…"
+open_folder = "Open folder as vault"
+create_vault = "Create vault"
+clone_github = "Clone from GitHub"
+recent = "Recent"
+obsidian_vaults = "Obsidian vaults on this computer"

@@ -5,6 +5,7 @@ use sooth_api::theme::{self, Palette};
 use sooth_api::{glass, icons, widgets};
 
 use crate::app::App;
+use crate::i18n::{t, tf};
 use crate::views::dialogs::Dialog;
 
 fn obsidian_vaults() -> Vec<PathBuf> {
@@ -132,11 +133,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     ui.vertical(|ui| {
                         ui.label(RichText::new("sooth").font(theme::bold(26.0)).color(palette.text));
                         ui.label(
-                            RichText::new(
-                                "Suas notas em markdown, compatíveis com o Obsidian, com gravação e transcrição.",
-                            )
-                            .font(theme::regular(12.5))
-                            .color(palette.text_secondary),
+                            RichText::new(t("welcome.tagline"))
+                                .font(theme::regular(12.5))
+                                .color(palette.text_secondary),
                         );
                     });
                 });
@@ -144,27 +143,34 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 if let Some(path) = &app.scanning {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new());
-                        ui.label(RichText::new(format!("Indexando {}…", path.display())).color(palette.text_secondary));
+                        ui.label(
+                            RichText::new(tf("welcome.indexing", &[("path", &path.display())]))
+                                .color(palette.text_secondary),
+                        );
                     });
                     return;
                 }
                 ui.horizontal(|ui| {
-                    if widgets::Button::primary("Abrir pasta como cofre")
+                    if widgets::Button::primary(t("welcome.open_folder"))
                         .icon(icons::FOLDER_OPEN)
                         .show(ui)
                         .clicked()
-                        && let Some(folder) = rfd::FileDialog::new().set_title("Abrir pasta como cofre").pick_folder()
+                        && let Some(folder) = rfd::FileDialog::new().set_title(t("welcome.open_folder")).pick_folder()
                     {
                         app.open_vault(folder);
                     }
-                    if widgets::Button::new("Criar cofre").icon(icons::PLUS).show(ui).clicked() {
+                    if widgets::Button::new(t("welcome.create_vault"))
+                        .icon(icons::PLUS)
+                        .show(ui)
+                        .clicked()
+                    {
                         let parent = std::env::var("HOME").unwrap_or_default();
                         app.dialog = Some(Dialog::CreateVault {
                             parent,
-                            name: "Notas".into(),
+                            name: t("content.new_vault").into(),
                         });
                     }
-                    if widgets::Button::new("Clonar do GitHub")
+                    if widgets::Button::new(t("welcome.clone_github"))
                         .icon(icons::GITHUB_LOGO)
                         .show(ui)
                         .clicked()
@@ -193,7 +199,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     .collect();
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     if !recent.is_empty() {
-                        widgets::section_title(ui, "Recentes");
+                        widgets::section_title(ui, t("welcome.recent"));
                         for vault in &recent {
                             if vault_row(ui, &palette, vault, "") {
                                 app.open_vault(vault.into());
@@ -202,7 +208,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         ui.add_space(10.0);
                     }
                     if !obsidian.is_empty() {
-                        widgets::section_title(ui, "Cofres do Obsidian neste computador");
+                        widgets::section_title(ui, t("welcome.obsidian_vaults"));
                         for vault in &obsidian {
                             if vault_row(ui, &palette, vault, "Obsidian") {
                                 app.open_vault(vault.into());

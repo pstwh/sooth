@@ -1,0 +1,3 @@
+[mcp_http]
+start_failed = "could not start sooth-mcp: {error}"
+exited = "sooth-mcp exited; port {port} may be in use"

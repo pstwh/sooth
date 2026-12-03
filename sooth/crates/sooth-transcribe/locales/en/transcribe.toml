@@ -1,0 +1,10 @@
+[transcribe]
+unreachable = "transcription server unreachable at {url}"
+not_ready = "transcription server is not ready yet (HTTP {status})"
+failed = "transcription failed (HTTP {status}): {detail}"
+empty = "no track produced a transcription"
+cancelled = "transcription cancelled"
+server_exited = "local server exited ({status}): {log}"
+server_timeout = "local server did not become ready in time"
+llama_missing = "llama-server not found: install llama.cpp or set its path in Settings"
+asr_server_missing = "sooth-asr-server not found next to the app"

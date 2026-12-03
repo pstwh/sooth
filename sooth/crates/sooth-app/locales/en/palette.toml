@@ -1,0 +1,11 @@
+[palette]
+open_page = "Open {title}"
+recent = "recent"
+create = "Create \"{name}\""
+placeholder_commands = "Type a command…"
+placeholder_files = "Find a file… (Enter opens, Ctrl+Enter in a new tab, Shift+Enter creates)"
+placeholder_templates = "Choose a template…"
+placeholder_move = "Move to folder…"
+no_templates = "No templates. Set the templates folder in Settings > Daily notes and templates."
+nothing_found = "Nothing found."
+open_note_for_template = "Open a note to insert the template."

@@ -19,6 +19,7 @@ sooth-recordings.workspace = true
 sooth-screen.workspace = true
 rusqlite.workspace = true
 sooth-time.workspace = true
+sooth-i18n.workspace = true
 oggopus.workspace = true
 eframe.workspace = true
 egui.workspace = true
@@ -40,6 +41,9 @@ mermaid-rs-renderer = { version = "0.3.1", default-features = false, features = 
 resvg = "0.47"
 syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.2", default-features = false, features = ["syntect-fancy"] }
+
+[build-dependencies]
+sooth-i18n.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", features = ["blocking"] }
