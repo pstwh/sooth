@@ -24,7 +24,7 @@ Ele nasceu das minhas demandas do dia a dia e vai evoluir conforme elas mudarem.
 Baixe o pacote em [Releases](https://github.com/pstwh/sooth/releases):
 
 - **Linux x86_64**: extraia o `.tar.gz` e rode `./install.sh`. Funciona em distros com glibc 2.31+ (Ubuntu 20.04, Debian 11, Fedora 32 ou mais novas). Para gravar, precisa do PulseAudio ou do PipeWire com `pipewire-pulse`.
-- **Windows x86_64**: extraia o `.zip` e abra o `sooth.exe`.
+- **Windows x86_64**: extraia o `.zip` e abra o `sooth.exe`. Se faltar o `VCRUNTIME140.dll`, instale o [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Compilar
 

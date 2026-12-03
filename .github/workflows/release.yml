@@ -62,6 +62,8 @@ jobs:
           cd dist
           7z a -tzip "$name.zip" "$name" > /dev/null
           sha256sum "$name.zip" > "$name.zip.sha256"
+      - name: Smoke test
+        run: python sooth/packaging/release/smoke-windows.py "dist/sooth-$VERSION-windows-x86_64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
