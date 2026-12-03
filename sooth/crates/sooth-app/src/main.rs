@@ -19,6 +19,21 @@ fn load_icon() -> Option<image::RgbaImage> {
         .map(|i| i.to_rgba8())
 }
 
+fn report_startup_error(error: &eframe::Error) {
+    let message = format!("O sooth não conseguiu abrir a janela: {error}");
+    eprintln!("{message}");
+    let dir = settings::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("startup-error.log"), format!("{message}\n"));
+    #[cfg(windows)]
+    let _ = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("sooth")
+        .set_description(message)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+}
+
 fn main() -> eframe::Result {
     settings::migrate_legacy();
     let icon = load_icon();
@@ -40,9 +55,13 @@ fn main() -> eframe::Result {
         system_font_fallback: false,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "sooth",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, icon)))),
-    )
+    );
+    if let Err(error) = &result {
+        report_startup_error(error);
+    }
+    result
 }

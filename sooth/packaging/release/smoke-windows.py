@@ -57,7 +57,12 @@ mcp.terminate()
 app = subprocess.Popen([os.path.join(root, "sooth" + suffix), vault], env=env)
 time.sleep(20)
 alive = app.poll() is None
+startup_error = os.path.join(env["LOCALAPPDATA"], "sooth", "startup-error.log")
+if os.path.exists(startup_error):
+    with open(startup_error, encoding="utf-8") as f:
+        print("startup error:", f.read().strip(), flush=True)
+    alive = False
 print(("PASS" if alive else "WARN") + " sooth keeps running (exit code %s)" % app.returncode, flush=True)
-if alive:
+if app.poll() is None:
     app.kill()
 sys.exit(1 if failed else 0)
