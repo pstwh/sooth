@@ -1,8 +1,30 @@
 # sooth
 
-![sooth](docs/sooth.png)
-
 A notes app I built for myself.
+
+## Install
+
+Linux and macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pstwh/sooth/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/pstwh/sooth/main/install.ps1 | iex
+```
+
+The script downloads the latest release, checks its SHA-256 and installs it:
+
+- **Linux x86_64**: in `~/.local` (glibc 2.31+: Ubuntu 20.04, Debian 11, Fedora 32 or newer). Recording needs PulseAudio or PipeWire with `pipewire-pulse`.
+- **macOS** (Apple Silicon and Intel, 11+): `sooth.app` in `~/Applications` and `sooth-mcp` in `~/.local/bin`. Automatic meeting detection and screen capture are not available on macOS yet.
+- **Windows x86_64**: in `%LOCALAPPDATA%\Programs\sooth`, with a Start menu shortcut. Needs a graphics driver with OpenGL 2.0 or newer and the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+Set `SOOTH_VERSION` to install a specific version. The packages are also available in [Releases](https://github.com/pstwh/sooth/releases).
+
+![sooth](docs/sooth.png)
 
 sooth is a Markdown notes app written in Rust. It opens any Obsidian vault as it is: notes stay plain Markdown files and Obsidian's settings are respected, so both apps can share the same vault.
 
@@ -32,28 +54,6 @@ Calls are recorded on their own and listed by day. Each recording has a player w
 | Excalidraw | Kanban |
 |---|---|
 | ![Excalidraw](docs/drawing.png) | ![Kanban](docs/kanban.png) |
-
-## Install
-
-Linux and macOS:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/pstwh/sooth/main/install.sh | sh
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/pstwh/sooth/main/install.ps1 | iex
-```
-
-The script downloads the latest release, checks its SHA-256 and installs it:
-
-- **Linux x86_64**: in `~/.local` (glibc 2.31+: Ubuntu 20.04, Debian 11, Fedora 32 or newer). Recording needs PulseAudio or PipeWire with `pipewire-pulse`.
-- **macOS** (Apple Silicon and Intel, 11+): `sooth.app` in `~/Applications` and `sooth-mcp` in `~/.local/bin`. Automatic meeting detection and screen capture are not available on macOS yet.
-- **Windows x86_64**: in `%LOCALAPPDATA%\Programs\sooth`, with a Start menu shortcut. Needs a graphics driver with OpenGL 2.0 or newer and the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-
-Set `SOOTH_VERSION` to install a specific version. The packages are also available in [Releases](https://github.com/pstwh/sooth/releases).
 
 ## Build
 
