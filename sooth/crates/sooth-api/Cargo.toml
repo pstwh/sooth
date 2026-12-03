@@ -11,3 +11,4 @@ egui.workspace = true
 epaint = { version = "=0.37.0", default-features = false, features = ["bytemuck", "default_fonts", "color_fonts", "monochrome_emoji_fonts"] }
 smallvec = { version = "1", features = ["union", "const_generics", "const_new"] }
 ahash = { version = "0.8", default-features = false, features = ["std", "runtime-rng", "no-rng"] }
+getrandom = { version = "0.4", features = ["std", "sys_rng"] }
