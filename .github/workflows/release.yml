@@ -1,0 +1,87 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RUST_VERSION: "1.97"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: target/docker-release/target
+          key: linux-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-${{ env.RUST_VERSION }}-
+      - name: Build in Debian 11
+        run: make release VERSION="$VERSION" BUILD_IMAGE="rust:$RUST_VERSION-bullseye"
+      - name: Smoke test on Ubuntu 22.04
+        run: make smoke VERSION="$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/sooth-*.tar.gz*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.RUST_VERSION }}
+      - name: Build
+        run: cargo build --release --workspace --locked
+      - name: Package
+        run: |
+          name="sooth-$VERSION-windows-x86_64"
+          dir="dist/$name"
+          mkdir -p "$dir/plugins"
+          cp target/release/sooth.exe target/release/sooth-mcp.exe target/release/sooth-asr-server.exe "$dir/"
+          cp target/release/sooth_*.dll "$dir/plugins/"
+          git archive --format=tar.gz -o "$dir/source.tar.gz" HEAD
+          ls -la "$dir" "$dir/plugins"
+          cd dist
+          7z a -tzip "$name.zip" "$name" > /dev/null
+          sha256sum "$name.zip" > "$name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/sooth-*.zip*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "sooth ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/* --clobber
