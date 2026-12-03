@@ -2,42 +2,44 @@
 
 ![sooth](docs/sooth.png)
 
-Um Obsidian que eu fiz para mim.
+A notes app I built for myself.
 
-O sooth é um app de notas em Rust que abre qualquer cofre do Obsidian como está: as notas continuam sendo arquivos Markdown e as configurações do Obsidian são respeitadas, então os dois convivem no mesmo cofre.
+sooth is a Markdown notes app written in Rust. It opens any Obsidian vault as it is: notes stay plain Markdown files and Obsidian's settings are respected, so both apps can share the same vault.
 
-Ele nasceu das minhas demandas do dia a dia e vai evoluir conforme elas mudarem. Não tenta ser um Obsidian completo, mas tem algumas coisas que podem ser interessantes:
+It grew out of my day-to-day needs and will keep evolving as they change. It does not try to be a complete Obsidian, but it has a few things that might be interesting:
 
-- **Gravação automática de reuniões**: quando outro app usa o microfone, o sooth grava o áudio (e a tela, se quiser), transcreve localmente e cria a nota da reunião.
-- **Sync com o GitHub**, compatível com o obsidian-git: commit, pull e push automáticos com o `git` do sistema.
-- **Excalidraw, Kanban e Canvas** nativos, nos mesmos formatos dos plugins do Obsidian.
-- **Assistente**: Claude Code ou Codex dentro do app, com acesso ao cofre por um servidor MCP que também funciona fora dele.
-- **Exportar PDF** com estilos CSS e realce de código.
-- **Plugins em Rust**, instalados direto de um repositório do GitHub.
+- **Automatic meeting recording**: when another app uses the microphone, sooth records the audio (and the screen, if you want), transcribes it locally and creates the meeting note.
+- **GitHub sync**, compatible with obsidian-git: automatic commit, pull and push using the system `git`.
+- **Excalidraw, Kanban and Canvas** built in, using the same formats as the Obsidian plugins.
+- **Assistant**: Claude Code or Codex inside the app, with access to the vault through an MCP server that also works outside it.
+- **PDF export** with CSS styles and code highlighting.
+- **Rust plugins**, installed straight from a GitHub repository.
 
 | Excalidraw | Kanban |
 |---|---|
 | ![Excalidraw](docs/drawing.png) | ![Kanban](docs/kanban.png) |
 
-## Instalar
+The interface is in Brazilian Portuguese.
 
-Baixe o pacote em [Releases](https://github.com/pstwh/sooth/releases):
+## Install
 
-- **Linux x86_64**: extraia o `.tar.gz` e rode `./install.sh`. Funciona em distros com glibc 2.31+ (Ubuntu 20.04, Debian 11, Fedora 32 ou mais novas). Para gravar, precisa do PulseAudio ou do PipeWire com `pipewire-pulse`.
-- **Windows x86_64**: extraia o `.zip` e abra o `sooth.exe`. Se faltar o `VCRUNTIME140.dll`, instale o [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+Download the package from [Releases](https://github.com/pstwh/sooth/releases):
 
-## Compilar
+- **Linux x86_64**: extract the `.tar.gz` and run `./install.sh`. Works on distros with glibc 2.31+ (Ubuntu 20.04, Debian 11, Fedora 32 or newer). Recording needs PulseAudio or PipeWire with `pipewire-pulse`.
+- **Windows x86_64**: extract the `.zip` and open `sooth.exe`. Needs a graphics driver with OpenGL 2.0 or newer. If `VCRUNTIME140.dll` is missing, install the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-Requer Rust, cmake, `clang` e, no Linux, `libpulse` e `libpipewire-0.3`.
+## Build
+
+Requires Rust, cmake, `clang` and, on Linux, `libpulse` and `libpipewire-0.3`.
 
 ```bash
 make build
-make run VAULT=~/caminho/do/cofre
+make run VAULT=~/path/to/vault
 make install
 ```
 
-Mais detalhes em [sooth/README.md](sooth/README.md) e, para escrever plugins, em [sooth-plugins/README.md](sooth-plugins/README.md).
+More details in [sooth/README.md](sooth/README.md) and, for writing plugins, in [sooth-plugins/README.md](sooth-plugins/README.md).
 
-## Licença
+## License
 
 MIT

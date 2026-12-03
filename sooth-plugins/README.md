@@ -1,45 +1,45 @@
 # sooth-plugins
 
-Plugins oficiais do sooth, escritos em Rust. Cada plugin é uma biblioteca dinâmica (`.so` no Linux, `.dll` no Windows) que o sooth carrega da pasta de plugins.
+The official sooth plugins, written in Rust. Each plugin is a dynamic library (`.so` on Linux, `.dll` on Windows) that sooth loads from its plugin folders.
 
-| Plugin | O que faz |
+| Plugin | What it does |
 |---|---|
-| `excalidraw` | Desenhos Excalidraw dentro do sooth, compatíveis com o plugin Excalidraw do Obsidian (`.excalidraw.md` e `.excalidraw`) |
-| `kanban` | Quadros kanban em markdown, compatíveis com o plugin Kanban do Obsidian (`kanban-plugin: board`), com cronômetro por card |
-| `canvas` | Quadros infinitos `.canvas`, compatíveis com o Canvas do Obsidian (JSON Canvas) |
+| `excalidraw` | Excalidraw drawings inside sooth, compatible with Obsidian's Excalidraw plugin (`.excalidraw.md` and `.excalidraw`) |
+| `kanban` | Markdown kanban boards, compatible with Obsidian's Kanban plugin (`kanban-plugin: board`), with a per-card timer |
+| `canvas` | Infinite `.canvas` boards, compatible with Obsidian's Canvas (JSON Canvas) |
 
-## Como um plugin funciona
+## How a plugin works
 
-O contrato fica no crate `sooth-api` (em `../sooth/crates/sooth-api`):
+The contract lives in the `sooth-api` crate (in `../sooth/crates/sooth-api`):
 
-- `Plugin`: o plugin em si. Declara o `Manifest` (id, nome, versão), os tipos de arquivo que abre (`file_handlers`, por sufixo como `.excalidraw.md` ou por chave do frontmatter), comandos da paleta e do menu "Novo", embeds (`![[arquivo]]` dentro das notas), blocos de código, painéis laterais, páginas (`pages` e `page_ui`, abas próprias abertas pela faixa de ícones) e a tela de ajustes.
-- `FileView`: a visão de um arquivo aberto numa aba. Recebe a `Ui` do egui a cada quadro, informa se tem alterações (`is_dirty`), salva (`save`), recarrega quando o arquivo muda fora (`file_changed`) e pode tratar comandos (`command`): quando um comando do plugin é executado com uma aba dele ativa, o sooth chama primeiro `FileView::command` e só cai em `Plugin::run_command` se a visão devolver `false`.
-- `Host`: o que o sooth oferece ao plugin: ler e gravar arquivos do vault (caminhos relativos à raiz do vault), resolver links `[[...]]`, abrir arquivos, inserir texto na nota ativa, avisos, dados do próprio plugin e as configurações do plugin equivalente do Obsidian (`.obsidian/plugins/<id>/data.json`).
-- `sooth_api::theme`, `widgets`, `icons` e `glass`: o mesmo kit visual do app (paleta, fontes, botões, campos, ícones Phosphor), para o plugin ter a cara do sooth.
+- `Plugin`: the plugin itself. It declares the `Manifest` (id, name, version), the file types it opens (`file_handlers`, by suffix such as `.excalidraw.md` or by frontmatter key), palette and "New" menu commands, embeds (`![[file]]` inside notes), code blocks, side panels, pages (`pages` and `page_ui`, tabs of its own opened from the ribbon) and its settings screen.
+- `FileView`: the view of a file open in a tab. It gets the egui `Ui` every frame, reports unsaved changes (`is_dirty`), saves (`save`), reloads when the file changes on disk (`file_changed`) and can handle commands (`command`): when a plugin command runs with one of its tabs active, sooth calls `FileView::command` first and only falls back to `Plugin::run_command` if the view returns `false`.
+- `Host`: what sooth offers the plugin: reading and writing vault files (paths relative to the vault root), resolving `[[...]]` links, opening files, inserting text into the active note, notices, the plugin's own data and the settings of the matching Obsidian plugin (`.obsidian/plugins/<id>/data.json`).
+- `sooth_api::theme`, `widgets`, `icons` and `glass`: the app's UI kit (palette, fonts, buttons, fields, Phosphor icons), so the plugin looks like sooth.
 
-O plugin exporta seu construtor com a macro:
+The plugin exports its constructor with a macro:
 
 ```rust
 use sooth_api::{Manifest, Plugin};
 
 #[derive(Default)]
-pub struct MeuPlugin;
+pub struct MyPlugin;
 
-impl Plugin for MeuPlugin {
+impl Plugin for MyPlugin {
     fn manifest(&self) -> Manifest {
         Manifest {
-            id: "meu-plugin".into(),
-            name: "Meu plugin".into(),
+            id: "my-plugin".into(),
+            name: "My plugin".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             ..Default::default()
         }
     }
 }
 
-sooth_api::export_plugin!(MeuPlugin::default());
+sooth_api::export_plugin!(MyPlugin::default());
 ```
 
-E o `Cargo.toml` declara a biblioteca como `cdylib` (o `rlib` é opcional, útil para testes) e usa as dependências do workspace:
+Its `Cargo.toml` declares the library as `cdylib` (`rlib` is optional, handy for tests) and uses the workspace dependencies:
 
 ```toml
 [lib]
@@ -49,11 +49,11 @@ crate-type = ["cdylib", "rlib"]
 sooth-api.workspace = true
 ```
 
-Use sempre o `egui` reexportado (`sooth_api::egui`), nunca uma dependência própria do egui.
+Always use the re-exported `egui` (`sooth_api::egui`), never a separate egui dependency.
 
 ## Build
 
-`sooth/` e `sooth-plugins/` são pastas separadas, mas fazem parte de um único workspace Cargo (o `Cargo.toml` na raiz do projeto). Um plugin novo entra na lista `members` desse arquivo.
+`sooth/` and `sooth-plugins/` are separate folders but belong to a single Cargo workspace (the `Cargo.toml` at the project root). A new plugin goes into that file's `members` list.
 
 ```bash
 make build   # cargo build --release --workspace (app + plugins)
@@ -61,15 +61,15 @@ make test
 make lint
 ```
 
-As bibliotecas ficam em `../target/release/` (`libsooth_excalidraw.so` no Linux, `sooth_excalidraw.dll` no Windows), ao lado do executável `sooth`. O app procura plugins na pasta do próprio executável, em `plugins/` ao lado dele, em `~/.local/share/sooth/plugins`, nas pastas configuradas em Ajustes > Plugins e nas da variável `SOOTH_PLUGINS`. Em desenvolvimento, `make run` na raiz já carrega os plugins recém-compilados; `make install` copia tudo para `~/.local`.
+The libraries end up in `../target/release/` (`libsooth_excalidraw.so` on Linux, `sooth_excalidraw.dll` on Windows), next to the `sooth` executable. The app looks for plugins in its own folder, in `plugins/` next to it, in `~/.local/share/sooth/plugins`, in the folders set in Settings > Plugins and in the `SOOTH_PLUGINS` variable. During development, `make run` at the root already loads the freshly built plugins; `make install` copies everything to `~/.local`.
 
-## Plugin fora deste repositório
+## Plugins outside this repository
 
-Um plugin pode morar no próprio repositório e ser instalado por Ajustes > Plugins > Instalar plugin (repositório do GitHub ou pasta local). O pacote precisa ser `cdylib`, depender do `sooth-api` deste repositório e exportar o plugin com `sooth_api::export_plugin!`:
+A plugin can live in its own repository and be installed from Settings > Plugins > Install plugin (a GitHub repository or a local folder). The package must be a `cdylib`, depend on this repository's `sooth-api` and export the plugin with `sooth_api::export_plugin!`:
 
 ```toml
 [package]
-name = "sooth-meu-plugin"
+name = "sooth-my-plugin"
 version = "0.1.0"
 edition = "2024"
 
@@ -80,56 +80,56 @@ crate-type = ["cdylib"]
 sooth-api = { git = "https://github.com/pstwh/sooth", tag = "v0.5.0" }
 ```
 
-Na instalação o sooth copia o pacote para dentro de uma cópia do próprio workspace, aponta as dependências dos crates do sooth (`sooth-api` e os outros de `sooth/crates`) para o código local, remove `[workspace]`, `[profile]` e `[patch]` do pacote e compila tudo com `cargo build --release --workspace`. Dependências com `workspace = true` usam as versões do workspace do sooth. Um repositório pode ter vários plugins: todo pacote `cdylib` que dependa de `sooth-api` (até três pastas de profundidade) é instalado. Se o plugin ativar features novas em crates usados pelo `sooth-api` (por exemplo `serde`), a impressão digital muda e o app recusa o plugin: evite mexer nas features desses crates.
+To install it, sooth copies the package into a copy of its own workspace, points the dependencies on sooth crates (`sooth-api` and the others in `sooth/crates`) to the local code, removes `[workspace]`, `[profile]` and `[patch]` from the package and builds everything with `cargo build --release --workspace`. Dependencies with `workspace = true` use sooth's workspace versions. A repository can hold several plugins: every `cdylib` package that depends on `sooth-api` (up to three folders deep) is installed. If the plugin enables new features on crates used by `sooth-api` (for example `serde`), the fingerprint changes and the app rejects the plugin, so avoid changing those crates' features.
 
-## Ferramentas para o assistente (MCP)
+## Assistant tools (MCP)
 
-Um plugin também pode dar ferramentas ao `sooth-mcp`, que as oferece ao assistente do sooth e a qualquer cliente MCP conectado a ele. O `sooth-mcp` carrega a mesma biblioteca do plugin, mas só chama funções em C que trocam JSON, então essa parte não depende da compilação do egui. Adicione `sooth-tools` às dependências (`sooth-tools.workspace = true` aqui, ou o git do sooth na mesma tag do `sooth-api` num plugin de fora), implemente `ToolProvider` e exporte com `sooth_tools::export_tools!`:
+A plugin can also give tools to `sooth-mcp`, which offers them to sooth's assistant and to any MCP client connected to it. `sooth-mcp` loads the same plugin library but only calls C functions that exchange JSON, so this part does not depend on the egui build. Add `sooth-tools` to the dependencies (`sooth-tools.workspace = true` here, or sooth's git at the same tag as `sooth-api` for an external plugin), implement `ToolProvider` and export it with `sooth_tools::export_tools!`:
 
 ```rust
 use sooth_tools::serde_json::{Value, json};
 use sooth_tools::{ToolContext, ToolProvider, read_only, tool};
 
 #[derive(Default)]
-struct MinhasFerramentas;
+struct MyTools;
 
-impl ToolProvider for MinhasFerramentas {
+impl ToolProvider for MyTools {
     fn id(&self) -> String {
-        "meu-plugin".into()
+        "my-plugin".into()
     }
 
     fn tools(&self) -> Vec<Value> {
-        vec![read_only(tool("meu_resumo", "O que esta ferramenta faz", json!({}), &[]))]
+        vec![read_only(tool("my_summary", "What this tool does", json!({}), &[]))]
     }
 
     fn call(&mut self, name: &str, args: &Value, context: &ToolContext) -> Result<Value, String> {
         match name {
-            "meu_resumo" => Ok(json!({"cofre": context.vault_root})),
-            _ => Err(format!("ferramenta desconhecida: {name}")),
+            "my_summary" => Ok(json!({"vault": context.vault_root})),
+            _ => Err(format!("unknown tool: {name}")),
         }
     }
 }
 
-sooth_tools::export_tools!(MinhasFerramentas);
+sooth_tools::export_tools!(MyTools);
 ```
 
-- `id` é o mesmo do `Manifest`: desligar o plugin em Ajustes > Plugins tira as ferramentas também.
-- `instructions` (opcional) entra nas instruções do servidor; `work_context` (opcional) devolve `{"days": {"AAAA-MM-DD": {...}}}` e o resultado aparece em cada dia do `work_context` do sooth, sob o `id` do plugin.
-- O `sooth-mcp` roda em outro processo, sem o app: guarde o estado em arquivos (no cofre, em `.sooth/plugins/<id>/`, ou no cache) para o app e as ferramentas enxergarem a mesma coisa. Uma ferramenta com o mesmo nome de uma do sooth é ignorada.
-- Pânicos dentro de `call` viram erro da ferramenta, mas evite-os mesmo assim.
+- `id` is the same as the `Manifest`'s: turning the plugin off in Settings > Plugins removes its tools too.
+- `instructions` (optional) is added to the server instructions; `work_context` (optional) returns `{"days": {"YYYY-MM-DD": {...}}}` and the result shows up in each day of sooth's `work_context`, under the plugin id.
+- `sooth-mcp` runs in another process, without the app: keep state in files (in the vault under `.sooth/plugins/<id>/`, or in the cache) so the app and the tools see the same thing. A tool with the same name as one of sooth's is ignored.
+- Panics inside `call` become tool errors, but avoid them anyway.
 
-## Compatibilidade binária
+## Binary compatibility
 
-Plugins em Rust compartilham tipos do egui com o app. O egui guarda estilos de widgets, estado de arrastar e soltar e outros dados indexados por `TypeId`, e o `TypeId` de um tipo só é igual entre dois binários quando o crate foi compilado exatamente com os mesmos metadados do Cargo. Na prática: o plugin precisa ser compilado no mesmo workspace e na mesma invocação (`cargo build --release --workspace`) que o app.
+Rust plugins share egui types with the app. egui stores widget styles, drag and drop state and other data keyed by `TypeId`, and a type's `TypeId` only matches between two binaries when the crate was built with exactly the same Cargo metadata. In practice the plugin must be built in the same workspace and the same invocation (`cargo build --release --workspace`) as the app.
 
-O `sooth-api` calcula uma impressão digital da ABI (símbolo `sooth_plugin_abi`) com a versão do `rustc`, as versões do egui e das suas dependências no `Cargo.lock`, o perfil, o tamanho de vários tipos do egui e os `TypeId`s de tipos internos do egui. O app recusa, com uma mensagem em Ajustes > Plugins, qualquer plugin cuja impressão digital não bata, em vez de travar. Depois de atualizar o Rust ou o sooth, recompile tudo junto.
+`sooth-api` computes an ABI fingerprint (symbol `sooth_plugin_abi`) from the `rustc` version, the versions of egui and its dependencies in `Cargo.lock`, the profile, the size of several egui types and the `TypeId`s of internal egui types. Instead of crashing, the app rejects any plugin whose fingerprint does not match and explains why in Settings > Plugins. After updating Rust or sooth, rebuild everything together.
 
-Fontes: o epaint cria as faces de fonte sob demanda e numera cada uma com um contador estático, e cada plugin tem a sua cópia desse contador. Se uma face fosse criada pelo código do plugin, a numeração colidiria com a do app e os textos sairiam com a fonte errada ou com letras faltando. Por isso o app desliga a descoberta de fontes do sistema e carrega todas as famílias de fonte no começo de cada quadro, antes de chamar qualquer plugin. Plugins não devem chamar `ctx.set_fonts` nem `ctx.add_font`; use as famílias do `sooth_api::theme` (`theme::drawing(nome, tamanho)` dá as fontes do Excalidraw: excalifont, virgil, nunito, cascadia, comic-shanns, lilita e liberation-sans).
+Fonts: epaint creates font faces on demand and numbers each one with a static counter, and every plugin has its own copy of that counter. If a face were created from plugin code, its number would collide with the app's and text would render in the wrong font or with missing glyphs. That is why the app turns off system font discovery and loads every font family at the start of each frame, before calling any plugin. Plugins must not call `ctx.set_fonts` or `ctx.add_font`; use the families from `sooth_api::theme` (`theme::drawing(name, size)` gives the Excalidraw fonts: excalifont, virgil, nunito, cascadia, comic-shanns, lilita and liberation-sans).
 
-Plugins não devem entrar em pânico (`panic!`, `unwrap` em dados do usuário): um pânico atravessando a fronteira da biblioteca derruba o app.
+Plugins must not panic (`panic!`, `unwrap` on user data): a panic crossing the library boundary takes the app down.
 
 ## Excalidraw
 
-Abre e edita os desenhos do plugin Excalidraw do Obsidian sem converter nada: `.excalidraw.md` (com `json` ou `compressed-json`) e `.excalidraw`. Campos desconhecidos são preservados ao salvar, e a configuração vem de `.obsidian/plugins/obsidian-excalidraw-plugin/data.json` (sobrescrevível em Ajustes).
+Opens and edits drawings from Obsidian's Excalidraw plugin without converting anything: `.excalidraw.md` (with `json` or `compressed-json`) and `.excalidraw`. Unknown fields are kept on save, and the settings come from `.obsidian/plugins/obsidian-excalidraw-plugin/data.json` (they can be overridden in Settings).
 
-O editor tem os atalhos do Excalidraw (V, R, D, O, A, L, P, T, E, H), setas retas, curvas ou em cotovelo que acompanham as formas, guias de alinhamento ao mover, colar e arrastar imagens, desfazer e copiar no formato do Excalidraw. Embeds `![[Desenho.excalidraw]]` aparecem como prévia nas notas.
+The editor has Excalidraw's shortcuts (V, R, D, O, A, L, P, T, E, H), straight, curved or elbow arrows that follow shapes, alignment guides while moving, pasting and dropping images, undo and copying in Excalidraw's clipboard format. `![[Drawing.excalidraw]]` embeds show a preview inside notes.
