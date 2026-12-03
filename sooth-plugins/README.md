@@ -130,41 +130,6 @@ Plugins não devem entrar em pânico (`panic!`, `unwrap` em dados do usuário): 
 
 ## Excalidraw
 
-Abre e edita desenhos do plugin Excalidraw do Obsidian sem converter nada:
+Abre e edita os desenhos do plugin Excalidraw do Obsidian sem converter nada: `.excalidraw.md` (com `json` ou `compressed-json`) e `.excalidraw`. Campos desconhecidos são preservados ao salvar, e a configuração vem de `.obsidian/plugins/obsidian-excalidraw-plugin/data.json` (sobrescrevível em Ajustes).
 
-- `.excalidraw.md`: frontmatter `excalidraw-plugin: parsed`, seções `## Text Elements`, `## Element Links`, `## Embedded Files` e `## Drawing` em `json` ou `compressed-json` (LZString, idêntico ao do Obsidian). O que vem antes de `# Excalidraw Data` (frontmatter e markdown seu) é preservado, assim como o texto depois do desenho. Textos editados na visão markdown do Obsidian são aplicados ao abrir.
-- `.excalidraw`: JSON puro, com imagens embutidas como dataURL.
-- Imagens do vault referenciadas em `## Embedded Files` são carregadas em segundo plano.
-- Campos desconhecidos de elementos, do `appState` e dos arquivos são mantidos ao salvar, então nada que o Obsidian grava se perde.
-
-Configuração: a pasta, o prefixo e o formato de data dos novos desenhos, a compressão e o modelo vêm de `.obsidian/plugins/obsidian-excalidraw-plugin/data.json`. Em Ajustes do sooth dá para sobrescrever qualquer um deles; as alterações ficam só no sooth.
-
-Editor:
-
-| Atalho | Ação |
-|---|---|
-| H | Mover a tela |
-| V ou 1 | Seleção |
-| R ou 2 / D ou 3 / O ou 4 | Retângulo / losango / elipse |
-| A ou 5 / L ou 6 | Seta / linha |
-| P ou 7 | Desenho livre |
-| T ou 8 | Texto (clique duplo numa forma escreve dentro dela) |
-| 9 | Inserir imagem do vault |
-| E ou 0 | Borracha |
-| Roda / Ctrl+roda / botão do meio ou espaço | Rolar / zoom / arrastar a tela |
-| Shift+1, Ctrl+0, Ctrl++ e Ctrl+- | Ajustar à tela, 100%, zoom |
-| Ctrl+Z, Ctrl+Shift+Z ou Ctrl+Y | Desfazer, refazer |
-| Ctrl+C, Ctrl+X, Ctrl+V | Copiar, recortar, colar (no formato da área de transferência do Excalidraw) |
-| Ctrl+D, Ctrl+A, Delete | Duplicar, selecionar tudo, excluir |
-| Setas (Shift: 10) | Mover a seleção |
-| Ctrl+Shift+] e Ctrl+Shift+[ | Trazer para frente, enviar para trás |
-| Enter | Editar o texto da forma ou do texto selecionado |
-| Ctrl+S | Salvar agora (o desenho também é salvo sozinho 1,5 s depois da última alteração) |
-
-Comandos: "Novo desenho Excalidraw" (também no menu Novo do explorador) e "Novo desenho Excalidraw e inserir na nota", que cria o desenho e coloca `![[desenho]]` no cursor da nota ativa. Embeds `![[Desenho.excalidraw]]` aparecem como prévia nas notas; clicar abre o desenho.
-
-- Colar imagem (Ctrl+V com um print ou imagem copiada, ou um arquivo de imagem copiado no gerenciador de arquivos) e arrastar imagens para o desenho: a imagem é salva como no Obsidian, na pasta de anexos do cofre (`attachmentFolderPath`, por exemplo `./Assets` ao lado do desenho) com o nome `Pasted Image AAAAMMDDHHmmss_mmm.png`, e entra em `## Embedded Files` como `[[Pasted Image ….png]]`. Arquivos de fora do cofre são copiados com o nome original.
-- Tipo de seta (como no Excalidraw): reta, curva ou cotovelo. Em setas e linhas retas ou curvas, a alça no meio de cada trecho cria um novo ponto e permite curvar arrastando. Setas em cotovelo são roteadas em ângulo reto a partir do lado da forma onde cada ponta está ligada e se rerroteiam sozinhas quando as formas se movem ou mudam de tamanho. O tipo escolhido vale para as próximas setas e fica salvo como `currentItemArrowType`.
-- Conexões que acompanham: ao mover ou redimensionar uma forma, as pontas das setas ligadas a ela e também das linhas e setas que só encostam na borda (sem ligação salva) acompanham, mantendo a mesma posição relativa (por exemplo, o meio do lado). Uma linha desenhada encostando numa forma vira uma seta sem pontas, que tem o mesmo visual mas fica ligada de verdade (`startBinding`/`endBinding`), então o Excalidraw do Obsidian também a mantém conectada.
-- Guias ao mover (estilo Figma): as bordas e o centro do que você move grudam nas bordas e no centro dos outros elementos, com linhas vermelhas mostrando o alinhamento, e o elemento também gruda para repetir o mesmo espaçamento entre vizinhos (ou ficar centralizado entre dois), com a distância indicada. Segure Ctrl enquanto move para desligar o encaixe.
-- Pontos de conexão: com a ferramenta de seta ou de linha, segure Shift perto de uma forma para ver os pontos no meio de cada lado. A ponta da seta gruda no ponto mais próximo e a seta fica ligada à forma (`startBinding`/`endBinding`). Funciona ao desenhar uma seta nova e ao arrastar a ponta de uma seta existente.
+O editor tem os atalhos do Excalidraw (V, R, D, O, A, L, P, T, E, H), setas retas, curvas ou em cotovelo que acompanham as formas, guias de alinhamento ao mover, colar e arrastar imagens, desfazer e copiar no formato do Excalidraw. Embeds `![[Desenho.excalidraw]]` aparecem como prévia nas notas.
