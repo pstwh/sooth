@@ -8,7 +8,7 @@ use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::settings::{cache_dir, data_dir};
 
-pub const SOURCE_REPO: &str = "https://github.com/pstwh/sooth";
+pub const SOURCE_REPO: &str = "https://github.com/pstwh/sooth-new";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RUSTC: &str = env!("SOOTH_RUSTC");
 const COMMIT: &str = env!("SOOTH_COMMIT");
@@ -569,33 +569,61 @@ fn relative_path(from: &Path, to: &Path) -> String {
     parts.join("/")
 }
 
-fn add_member(sdk: &Path, package: &Package) -> Result<(), String> {
-    let dest = sdk.join(INSTALLED_MEMBERS).join(&package.name);
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
+fn manifests_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if path.is_dir() && !name.starts_with('.') && !SKIPPED_DIRS.contains(&name.as_str()) {
+                pending.push(path);
+            } else if name == "Cargo.toml" {
+                found.push(path);
+            }
+        }
     }
-    copy_tree(&package.dir, &dest).map_err(|e| e.to_string())?;
-    let path = dest.join("Cargo.toml");
-    let mut doc = manifest(&path).ok_or("Cargo.toml do plugin inválido")?;
+    found.sort();
+    found
+}
+
+fn localize_manifest(path: &Path, crates: &[(String, PathBuf)]) -> Result<(), String> {
+    let mut doc = manifest(path).ok_or_else(|| format!("{} inválido", path.display()))?;
+    let member = path.parent().unwrap_or(path).to_path_buf();
     doc.remove("workspace");
     doc.remove("profile");
     doc.remove("patch");
-    let crates = sooth_crates(sdk);
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(table) = doc.get_mut(section).and_then(Item::as_table_like_mut) {
-            point_to_local(table, &crates, &dest);
+            point_to_local(table, crates, &member);
         }
     }
     if let Some(targets) = doc.get_mut("target").and_then(Item::as_table_like_mut) {
         for (_, target) in targets.iter_mut() {
             for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 if let Some(table) = target.get_mut(section).and_then(Item::as_table_like_mut) {
-                    point_to_local(table, &crates, &dest);
+                    point_to_local(table, crates, &member);
                 }
             }
         }
     }
-    std::fs::write(&path, doc.to_string()).map_err(|e| e.to_string())
+    std::fs::write(path, doc.to_string()).map_err(|e| e.to_string())
+}
+
+fn add_member(sdk: &Path, package: &Package) -> Result<(), String> {
+    let dest = sdk.join(INSTALLED_MEMBERS).join(&package.name);
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
+    }
+    copy_tree(&package.dir, &dest).map_err(|e| e.to_string())?;
+    let crates = sooth_crates(sdk);
+    for path in manifests_under(&dest) {
+        localize_manifest(&path, &crates)?;
+    }
+    Ok(())
 }
 
 fn patch_workspace(sdk: &Path) -> Result<(), String> {
@@ -757,6 +785,42 @@ mod tests {
         assert!(written.contains("serde = \"1\""));
         assert!(!written.contains("[workspace]"));
         assert!(!written.contains("git ="));
+        std::fs::remove_dir_all(sdk).unwrap();
+    }
+
+    #[test]
+    fn rewrites_nested_crates_of_a_plugin() {
+        let sdk = std::env::temp_dir().join(format!("sooth-sdk-nested-{}", std::process::id()));
+        let api = sdk.join("sooth").join("crates").join("sooth-api");
+        std::fs::create_dir_all(&api).unwrap();
+        std::fs::write(
+            api.join("Cargo.toml"),
+            "[package]\nname = \"sooth-api\"\nversion = \"0.2.0\"\n",
+        )
+        .unwrap();
+        let source = sdk.join("source");
+        let inner = source.join("crates").join("helper");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(
+            source.join("Cargo.toml"),
+            "[package]\nname = \"sooth-hello\"\nversion = \"0.1.0\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth-new\" }\nhelper = { path = \"crates/helper\" }\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            inner.join("Cargo.toml"),
+            "[package]\nname = \"helper\"\nversion = \"0.1.0\"\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth-new\" }\n",
+        )
+        .unwrap();
+        add_member(&sdk, &package_of(&source).unwrap()).unwrap();
+        let member = sdk.join(INSTALLED_MEMBERS).join("sooth-hello");
+        let top = std::fs::read_to_string(member.join("Cargo.toml")).unwrap();
+        let nested = std::fs::read_to_string(member.join("crates").join("helper").join("Cargo.toml")).unwrap();
+        assert!(top.contains("helper = { path = \"crates/helper\" }"), "{top}");
+        assert!(!top.contains("[workspace]"));
+        assert!(
+            nested.contains("sooth-api = { path = \"../../../../sooth/crates/sooth-api\" }"),
+            "{nested}"
+        );
         std::fs::remove_dir_all(sdk).unwrap();
     }
 
