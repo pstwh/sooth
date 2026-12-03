@@ -23,7 +23,6 @@ sooth-recordings = { path = "sooth/crates/sooth-recordings" }
 sooth-screen = { path = "sooth/crates/sooth-screen" }
 sooth-time = { path = "sooth/crates/sooth-time" }
 anyhow = "1"
-headless_chrome = "1"
 rusqlite = { version = "0.40", features = ["bundled"] }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

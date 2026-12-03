@@ -68,8 +68,8 @@ if kill -0 "$app" 2> /dev/null; then
     check "sooth starts and keeps running" 0
     plugins=$(grep -o 'libsooth_[a-z_]*\.so' "/proc/$app/maps" | sort -u || true)
     echo "plugins mapped: $(echo $plugins)"
-    [ "$(echo "$plugins" | grep -c .)" = 4 ] && status=0 || status=1
-    check "4 plugins loaded" "$status"
+    [ "$(echo "$plugins" | grep -c .)" = 3 ] && status=0 || status=1
+    check "3 plugins loaded" "$status"
     kill "$app"
 else
     check "sooth starts and keeps running" 1
