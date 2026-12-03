@@ -366,7 +366,9 @@ impl Renderer<'_> {
                             } else {
                                 format!(" class=\"language-{lang}\"")
                             };
-                            format!("<pre{class}><code{class}>{}</code></pre>", escape(&code_text))
+                            let body =
+                                crate::markdown::code::html(&code_text, lang).unwrap_or_else(|| escape(&code_text));
+                            format!("<pre{class}><code{class}>{body}</code></pre>")
                         };
                         events.push(Event::Html(CowStr::from(html)));
                         code_lang = None;
@@ -635,7 +637,7 @@ mod tests {
     #[test]
     fn renders_obsidian_syntax() {
         let (root, vault) = vault();
-        let markdown = "---\ntags: [a]\n---\n# Título\n\nUm ==destaque== com #tag e [[Outra|link]].\n\n> [!warning] Cuidado\n> texto do callout\n\n> citação normal\n\n![[foto.png|200]]\n\n![[Outra#Parte]]\n\n%% oculto %%\n\n```mermaid\ngraph TD; A-->B\n```\n\n- [x] feito\n\n$x^2$\n";
+        let markdown = "---\ntags: [a]\n---\n# Título\n\nUm ==destaque== com #tag e [[Outra|link]].\n\n> [!warning] Cuidado\n> texto do callout\n\n> citação normal\n\n![[foto.png|200]]\n\n![[Outra#Parte]]\n\n%% oculto %%\n\n```mermaid\ngraph TD; A-->B\n```\n\n```json\n{\"chave\": \"<valor>\"}\n```\n\n- [x] feito\n\n$x^2$\n";
         let html = document(
             &vault,
             "Nota.md",
@@ -662,6 +664,8 @@ mod tests {
         assert!(!html.contains("Texto <strong>incluído</strong>"));
         assert!(!html.contains("oculto"));
         assert!(html.contains("class=\"mermaid\""));
+        assert!(html.contains("<code class=\"language-json\"><span style=\"color:#"));
+        assert!(html.contains("&lt;valor&gt;"));
         assert!(html.contains("<li class=\"task-list-item\">"));
         assert!(html.contains("mermaid.min.js"));
         assert!(html.contains("katex"));
@@ -679,7 +683,7 @@ mod tests {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
         let (root, vault) = vault();
-        let markdown = "# Proposta técnica\n\nResumo da solução com ==pontos de atenção== e #projeto.\n\n## Escopo\n\n| Etapa | Responsável | Prazo |\n|---|---|---|\n| Descoberta | Time de dados | 2 semanas |\n| MVP | Engenharia | 6 semanas |\n| Piloto | Cliente | 4 semanas |\n\n> [!note] Observação\n> O piloto depende do acesso aos dados de produção.\n\n### Arquitetura\n\n```mermaid\nflowchart LR\n  A[Usuário] --> B(API)\n  B --> C{Agente}\n  C -->|consulta| D[(Base)]\n```\n\n- [x] Kickoff\n- [ ] Revisão de requisitos\n\n```python\ndef soma(a, b):\n    return a + b\n```\n\nVeja também [[Outra]].\n";
+        let markdown = "# Proposta técnica\n\nResumo da solução com ==pontos de atenção== e #projeto.\n\n## Escopo\n\n| Etapa | Responsável | Prazo |\n|---|---|---|\n| Descoberta | Time de dados | 2 semanas |\n| MVP | Engenharia | 6 semanas |\n| Piloto | Cliente | 4 semanas |\n\n> [!note] Observação\n> O piloto depende do acesso aos dados de produção.\n\n### Arquitetura\n\n```mermaid\nflowchart LR\n  A[Usuário] --> B(API)\n  B --> C{Agente}\n  C -->|consulta| D[(Base)]\n```\n\n- [x] Kickoff\n- [ ] Revisão de requisitos\n\n```python\ndef soma(a, b):\n    return a + b\n```\n\n```json\n{\"status\": \"failed\", \"retryable\": true, \"attempts\": 3, \"error\": null}\n```\n\nVeja também [[Outra]].\n";
         let html = document(
             &vault,
             "Proposta.md",

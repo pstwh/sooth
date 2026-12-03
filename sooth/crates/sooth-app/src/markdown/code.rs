@@ -173,6 +173,35 @@ pub fn highlight(text: &str, lang: &str, palette: &Palette, size: f32) -> Option
     Some(job)
 }
 
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+pub fn html(text: &str, lang: &str) -> Option<String> {
+    if text.len() > MAX_BYTES {
+        return None;
+    }
+    let syntax = syntax_for(lang)?;
+    let palette = Palette::light();
+    let theme = palette_theme(&palette);
+    let mut highlighter = HighlightLines::new(syntax, &theme);
+    let mut out = String::with_capacity(text.len() * 2);
+    for line in LinesWithEndings::from(text) {
+        for (style, piece) in highlighter.highlight_line(line, &SYNTAXES).ok()? {
+            let Color { r, g, b, .. } = style.foreground;
+            let mut css = format!("color:#{r:02x}{g:02x}{b:02x}");
+            if style.font_style.contains(FontStyle::BOLD) {
+                css.push_str(";font-weight:600");
+            }
+            if style.font_style.contains(FontStyle::ITALIC) {
+                css.push_str(";font-style:italic");
+            }
+            out.push_str(&format!("<span style=\"{css}\">{}</span>", escape_html(piece)));
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +253,15 @@ mod tests {
                 .map(|s| s.format.color)
         };
         assert_ne!(color_of("name"), color_of("sooth"));
+    }
+
+    #[test]
+    fn html_colors_json_and_escapes() {
+        let out = html("{\"a\": \"<b>\"}\n", "json").expect("json");
+        assert!(out.contains("<span style=\"color:#"));
+        assert!(out.contains("&lt;b&gt;"));
+        assert!(!out.contains("<b>"));
+        assert!(html("x", "no-such-language").is_none());
     }
 
     #[test]
