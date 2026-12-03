@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, Local};
 
 use crate::app::App;
-use crate::services::legacy_import::{KbCard, KbData};
+use crate::services::legacy_import::{KbCard, KbData, SOURCE_PREFIX, import_key};
 
 const BOARD_STEM: &str = "Aplicação legada";
 const SETTINGS: &str = "%% kanban:settings\n```\n{\"kanban-plugin\":\"board\"}\n```\n%%";
@@ -165,7 +165,7 @@ pub fn periods_for(data: &KbData, board: &str) -> Vec<sooth_time::Period> {
                 project: card.project.clone(),
                 start: start.to_rfc3339(),
                 end: end.to_rfc3339(),
-                source: Some(format!("legacy:{}:{started}", card.id)),
+                source: Some(format!("{SOURCE_PREFIX}{}:{started}", card.id)),
             });
         }
     }
@@ -189,10 +189,11 @@ pub fn import_legacy(app: &mut App, data: &KbData) -> Result<Option<String>, Str
     let known: HashSet<String> = sooth_time::read_all(&vault.root)
         .into_iter()
         .filter_map(|p| p.source)
+        .map(|source| import_key(&source).to_string())
         .collect();
     let periods: Vec<sooth_time::Period> = periods_for(data, &board)
         .into_iter()
-        .filter(|p| p.source.as_ref().is_none_or(|s| !known.contains(s)))
+        .filter(|p| p.source.as_deref().is_none_or(|s| !known.contains(import_key(s))))
         .collect();
     let minutes: i64 = periods.iter().map(|p| p.duration().num_minutes()).sum();
     sooth_time::append_many(&vault.root, &periods).map_err(|e| e.to_string())?;

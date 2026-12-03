@@ -59,16 +59,46 @@ pub struct KbData {
     pub columns: Vec<String>,
 }
 
+const REQUIRED_TABLES: [&str; 3] = ["cards", "activity_periods", "recording_sessions"];
+
+pub fn import_key(source: &str) -> &str {
+    source.split_once(':').map_or(source, |(_, rest)| rest)
+}
+
+fn looks_like_legacy_db(path: &Path) -> bool {
+    let Ok(connection) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return false;
+    };
+    REQUIRED_TABLES.iter().all(|table| has_table(&connection, table))
+}
+
+fn databases_in(data: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(data)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .flat_map(|entry| std::fs::read_dir(entry.path()).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "db") && path.is_file())
+        .filter(|path| looks_like_legacy_db(path))
+        .map(|path| {
+            let modified = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (modified, path)
+        })
+        .collect();
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
 pub fn candidates() -> Vec<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
         .unwrap_or_default();
-    ["legacy", "legacy"]
-        .iter()
-        .map(|name| data.join(name).join("legacy.db"))
-        .filter(|p| p.exists())
-        .collect()
+    databases_in(&data)
 }
 
 fn snapshot(db: &Path) -> Result<(PathBuf, Connection), String> {
@@ -370,7 +400,11 @@ fn read_connection(connection: &Connection) -> Result<KbData, String> {
 }
 
 pub fn already_imported() -> std::collections::HashSet<String> {
-    sooth_recordings::list().into_iter().filter_map(|s| s.source).collect()
+    sooth_recordings::list()
+        .into_iter()
+        .filter_map(|s| s.source)
+        .map(|source| import_key(&source).to_string())
+        .collect()
 }
 
 pub struct Imported {
@@ -544,6 +578,25 @@ mod tests {
         assert_eq!(data.cards[0].tags, vec!["dados"]);
         assert_eq!(data.cards[0].periods.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finds_databases_by_their_tables() {
+        let data = std::env::temp_dir().join(format!("sooth-kb-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let app = data.join("some-app");
+        std::fs::create_dir_all(&app).unwrap();
+        fixture(&app);
+        let other = data.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        Connection::open(other.join("x.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE cards (id INTEGER);")
+            .unwrap();
+        assert_eq!(databases_in(&data), vec![app.join("legacy.db")]);
+        assert_eq!(import_key("legacy:12"), "12");
+        assert_eq!(import_key("old:7:2026-11-26T12:00:00Z"), "7:2026-11-26T12:00:00Z");
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]

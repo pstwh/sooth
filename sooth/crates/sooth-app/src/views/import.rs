@@ -49,7 +49,7 @@ impl ImportState {
             .map(|d| {
                 d.recordings
                     .iter()
-                    .filter(|r| !self.imported.contains(&r.source()))
+                    .filter(|r| !self.imported.contains(kb::import_key(&r.source())))
                     .collect()
             })
             .unwrap_or_default()
@@ -185,7 +185,7 @@ pub fn poll(app: &mut App) {
         if let Some(state) = app.import.as_mut() {
             state.done += 1;
             if let Some(source) = &imported.session.source {
-                state.imported.insert(source.clone());
+                state.imported.insert(kb::import_key(source).to_string());
             }
         }
     }
@@ -252,7 +252,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        let response = widgets::text_field(ui, "kb-db", &mut state.path, "legacy.db", 380.0);
+                        let response = widgets::text_field(ui, "kb-db", &mut state.path, "arquivo .db", 380.0);
                         if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             reload = true;
                         }
