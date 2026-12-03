@@ -141,3 +141,9 @@ jobs:
         run: |
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "sooth ${TAG#v}" --generate-notes
           gh release upload "$TAG" dist/* --clobber
+
+  verify:
+    needs: release
+    uses: ./.github/workflows/install-check.yml
+    with:
+      version: ${{ github.ref_name }}

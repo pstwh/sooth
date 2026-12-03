@@ -1,0 +1,45 @@
+name: install-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to install (empty = latest)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with install.sh
+        if: runner.os != 'Windows'
+        run: |
+          SOOTH_VERSION="${TAG#v}" PREFIX="$RUNNER_TEMP/prefix" SOOTH_APP_DIR="$RUNNER_TEMP/Applications" SOOTH_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            test -x "$RUNNER_TEMP/Applications/sooth.app/Contents/MacOS/sooth"
+          else
+            test -x "$RUNNER_TEMP/prefix/bin/sooth"
+          fi
+      - name: Install with install.ps1 in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:SOOTH_VERSION = "$env:TAG".TrimStart('v')
+          $env:SOOTH_INSTALL_DIR = "$env:RUNNER_TEMP\sooth"
+          $env:SOOTH_SHORTCUT_DIR = "$env:RUNNER_TEMP\shortcuts"
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          if (-not (Test-Path "$env:RUNNER_TEMP\sooth\sooth.exe")) { throw 'sooth.exe missing' }

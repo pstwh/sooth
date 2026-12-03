@@ -25,10 +25,12 @@ try {
         Write-Host "Downloading $name"
         $package = Join-Path $tmp "$name.zip"
         Invoke-WebRequest $url -OutFile $package -UseBasicParsing
-        $expected = ((Invoke-WebRequest "$url.sha256" -UseBasicParsing).Content -split '\s+')[0]
+        $checksumFile = "$package.sha256"
+        Invoke-WebRequest "$url.sha256" -OutFile $checksumFile -UseBasicParsing
+        $expected = ((Get-Content $checksumFile -Raw).Trim() -split '\s+')[0]
         $actual = (Get-FileHash $package -Algorithm SHA256).Hash
-        if ($actual -ne $expected.ToUpper()) {
-            throw 'sooth: checksum mismatch'
+        if ($actual -ne $expected) {
+            throw "sooth: checksum mismatch (expected $expected, got $actual)"
         }
     }
 
