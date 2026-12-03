@@ -431,25 +431,6 @@ fn format(span: Span, palette: &Palette, base: f32) -> TextFormat {
     format
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn covers_all_text() {
-        let palette = Palette::light();
-        let text = "---\ntags: [a]\n---\n# Título **bold**\n- [x] feito ==alto== #tag [[Link|x]] `code` [md](u.md) ção\n```\nlet x = 1;\n```\n%% c %%\n> [!note] t\n";
-        let job = highlight(text, &palette, 15.0, 400.0);
-        assert_eq!(job.text, text);
-        let mut covered = 0;
-        for section in &job.sections {
-            assert_eq!(section.byte_range.start.0, covered);
-            covered = section.byte_range.end.0;
-        }
-        assert_eq!(covered, text.len());
-    }
-}
-
 pub fn match_positions(text: &str, needle: &str) -> Vec<usize> {
     if needle.is_empty() {
         return Vec::new();
@@ -508,4 +489,23 @@ pub fn mark_matches(job: &mut LayoutJob, matches: &[usize], length: usize, curre
         }
     }
     job.sections = sections;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn covers_all_text() {
+        let palette = Palette::light();
+        let text = "---\ntags: [a]\n---\n# Título **bold**\n- [x] feito ==alto== #tag [[Link|x]] `code` [md](u.md) ção\n```\nlet x = 1;\n```\n%% c %%\n> [!note] t\n";
+        let job = highlight(text, &palette, 15.0, 400.0);
+        assert_eq!(job.text, text);
+        let mut covered = 0;
+        for section in &job.sections {
+            assert_eq!(section.byte_range.start.0, covered);
+            covered = section.byte_range.end.0;
+        }
+        assert_eq!(covered, text.len());
+    }
 }
