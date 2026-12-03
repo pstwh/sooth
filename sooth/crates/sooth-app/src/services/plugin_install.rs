@@ -8,7 +8,7 @@ use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::settings::{cache_dir, data_dir};
 
-pub const SOURCE_REPO: &str = "https://github.com/pstwh/sooth-new";
+pub const SOURCE_REPO: &str = "https://github.com/pstwh/sooth";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RUSTC: &str = env!("SOOTH_RUSTC");
 const COMMIT: &str = env!("SOOTH_COMMIT");
@@ -803,12 +803,12 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::write(
             source.join("Cargo.toml"),
-            "[package]\nname = \"sooth-hello\"\nversion = \"0.1.0\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth-new\" }\nhelper = { path = \"crates/helper\" }\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+            "[package]\nname = \"sooth-hello\"\nversion = \"0.1.0\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth\" }\nhelper = { path = \"crates/helper\" }\n\n[workspace]\nmembers = [\"crates/*\"]\n",
         )
         .unwrap();
         std::fs::write(
             inner.join("Cargo.toml"),
-            "[package]\nname = \"helper\"\nversion = \"0.1.0\"\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth-new\" }\n",
+            "[package]\nname = \"helper\"\nversion = \"0.1.0\"\n\n[dependencies]\nsooth-api = { git = \"https://github.com/pstwh/sooth\" }\n",
         )
         .unwrap();
         add_member(&sdk, &package_of(&source).unwrap()).unwrap();
