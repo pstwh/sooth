@@ -1,6 +1,7 @@
 pub mod autostart;
 pub mod briefing;
 pub mod connections;
+pub mod format;
 pub mod kanban_board;
 pub mod legacy_import;
 pub mod mcp_http;

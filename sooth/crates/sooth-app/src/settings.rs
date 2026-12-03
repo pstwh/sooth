@@ -211,6 +211,7 @@ pub struct AppSettings {
     pub pdf_landscape: bool,
     pub pdf_title: bool,
     pub pdf_open: bool,
+    pub pdf_format_code: bool,
     pub pdf_dir: String,
 }
 
@@ -251,6 +252,7 @@ impl Default for AppSettings {
             pdf_landscape: false,
             pdf_title: true,
             pdf_open: true,
+            pdf_format_code: false,
             pdf_dir: String::new(),
         }
     }

@@ -46,6 +46,7 @@ fn setup(app: &App) -> PageSetup {
         size: app.settings.pdf_size.clone(),
         landscape: app.settings.pdf_landscape,
         title: app.settings.pdf_title,
+        format_code: app.settings.pdf_format_code,
     }
 }
 
@@ -341,6 +342,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         widgets::form_row(ui, "Incluir o título", "Nome da nota no topo, como no Obsidian", |ui| {
                             changed |= widgets::toggle(ui, &mut app.settings.pdf_title).changed();
                         });
+                        widgets::separator(ui);
+                        widgets::form_row(
+                            ui,
+                            "Formatar código",
+                            "JSON sempre; outras linguagens se o formatador estiver instalado (rustfmt, ruff, prettier, gofmt, clang-format…)",
+                            |ui| {
+                                changed |= widgets::toggle(ui, &mut app.settings.pdf_format_code).changed();
+                            },
+                        );
                         widgets::separator(ui);
                         widgets::form_row(ui, "Abrir o PDF depois de salvar", "", |ui| {
                             changed |= widgets::toggle(ui, &mut app.settings.pdf_open).changed();

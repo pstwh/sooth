@@ -25,6 +25,7 @@ pub struct PageSetup {
     pub size: String,
     pub landscape: bool,
     pub title: bool,
+    pub format_code: bool,
 }
 
 pub fn styles_dir() -> PathBuf {
@@ -263,6 +264,7 @@ pub struct Renderer<'a> {
     pub depth: usize,
     pub uses_mermaid: bool,
     pub uses_math: bool,
+    pub format_code: bool,
 }
 
 impl Renderer<'_> {
@@ -307,6 +309,7 @@ impl Renderer<'_> {
                 depth: self.depth + 1,
                 uses_mermaid: false,
                 uses_math: false,
+                format_code: self.format_code,
             };
             let inner = nested.render(&body, &path);
             self.uses_mermaid |= nested.uses_mermaid;
@@ -366,8 +369,13 @@ impl Renderer<'_> {
                             } else {
                                 format!(" class=\"language-{lang}\"")
                             };
-                            let body =
-                                crate::markdown::code::html(&code_text, lang).unwrap_or_else(|| escape(&code_text));
+                            let formatted = if self.format_code {
+                                crate::services::format::code(&code_text, lang)
+                            } else {
+                                None
+                            };
+                            let source = formatted.as_deref().unwrap_or(&code_text);
+                            let body = crate::markdown::code::html(source, lang).unwrap_or_else(|| escape(source));
                             format!("<pre{class}><code{class}>{body}</code></pre>")
                         };
                         events.push(Event::Html(CowStr::from(html)));
@@ -493,13 +501,38 @@ impl Renderer<'_> {
     }
 }
 
+fn code_blocks(markdown: &str) -> Vec<(String, String)> {
+    let mut blocks = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    for event in Parser::new_ext(markdown, Options::empty()) {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
+                let lang = lang.split_whitespace().next().unwrap_or_default().to_lowercase();
+                current = Some((lang, String::new()));
+            }
+            Event::Text(text) => {
+                if let Some((_, body)) = current.as_mut() {
+                    body.push_str(&text);
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => blocks.extend(current.take()),
+            _ => {}
+        }
+    }
+    blocks
+}
+
 pub fn document(vault: &Vault, path: &str, markdown: &str, style_css: &str, setup: &PageSetup) -> String {
     let mut renderer = Renderer {
         vault,
         depth: 0,
         uses_mermaid: false,
         uses_math: false,
+        format_code: setup.format_code,
     };
+    if setup.format_code {
+        crate::services::format::warm(&code_blocks(strip_frontmatter(markdown)));
+    }
     let body = renderer.render(strip_frontmatter(markdown), path);
     let title = sooth_vault::stem_of(path).to_string();
     let starts_with_title = body
@@ -647,6 +680,7 @@ mod tests {
                 size: "A4".into(),
                 landscape: false,
                 title: true,
+                format_code: false,
             },
         );
         assert!(html.contains("<h1 class=\"inline-title\">Nota</h1>"));
@@ -693,6 +727,7 @@ mod tests {
                 size: "A4".into(),
                 landscape: false,
                 title: false,
+                format_code: true,
             },
         );
         print(&html, &output).unwrap();
@@ -707,6 +742,7 @@ mod tests {
             size: "A4".into(),
             landscape: false,
             title: true,
+            format_code: false,
         };
         let html = document(&vault, "Projetos/Pendências.md", "# Pendências\n\ntexto\n", "", &setup);
         assert!(!html.contains("class=\"inline-title\""));
