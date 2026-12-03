@@ -262,6 +262,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         font_size: 13.0,
                         dark: app.dark,
                         line_marks: None,
+                        find: "",
                     };
                     render::render(ui, &turn.text, &mut env, 0);
                 }

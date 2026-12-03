@@ -449,3 +449,63 @@ mod tests {
         assert_eq!(covered, text.len());
     }
 }
+
+pub fn match_positions(text: &str, needle: &str) -> Vec<usize> {
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let lower = text.to_lowercase();
+    if lower.len() != text.len() {
+        return Vec::new();
+    }
+    lower.match_indices(needle).map(|(p, _)| p).collect()
+}
+
+pub fn mark_matches(job: &mut LayoutJob, matches: &[usize], length: usize, current: Option<usize>, palette: &Palette) {
+    if matches.is_empty() || length == 0 {
+        return;
+    }
+    let ranges: Vec<(usize, usize)> = matches
+        .iter()
+        .map(|&a| (a, a + length))
+        .filter(|(_, b)| *b <= job.text.len())
+        .collect();
+    let mut sections = Vec::with_capacity(job.sections.len() + ranges.len() * 2);
+    for section in job.sections.drain(..) {
+        let (section_start, section_end) = (section.byte_range.start.0, section.byte_range.end.0);
+        let first = ranges.partition_point(|(_, b)| *b <= section_start);
+        let inside = ranges[first..]
+            .iter()
+            .take_while(|(a, _)| *a < section_end)
+            .copied()
+            .collect::<Vec<_>>();
+        if inside.is_empty() {
+            sections.push(section);
+            continue;
+        }
+        let mut cuts = vec![section_start, section_end];
+        for (a, b) in &inside {
+            for edge in [*a, *b] {
+                if edge > section_start && edge < section_end {
+                    cuts.push(edge);
+                }
+            }
+        }
+        cuts.sort();
+        cuts.dedup();
+        for window in cuts.windows(2) {
+            let mut piece = section.clone();
+            piece.byte_range = egui::text::ByteIndex(window[0])..egui::text::ByteIndex(window[1]);
+            if let Some((a, _)) = inside.iter().find(|(a, b)| window[0] >= *a && window[1] <= *b) {
+                if Some(*a) == current {
+                    piece.format.background = palette.orange;
+                    piece.format.color = Color32::BLACK;
+                } else {
+                    piece.format.background = theme::tint(palette.orange, 110);
+                }
+            }
+            sections.push(piece);
+        }
+    }
+    job.sections = sections;
+}

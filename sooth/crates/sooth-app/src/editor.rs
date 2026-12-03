@@ -12,7 +12,7 @@ use sooth_api::{icons, widgets};
 use sooth_vault::Vault;
 use sooth_vault::search::fuzzy_score;
 
-use crate::markdown::highlight;
+use crate::markdown::highlight::{self, mark_matches, match_positions};
 use crate::markdown::render::{self, Env};
 use crate::media::Media;
 use crate::plugins::{HostAction, PluginManager};
@@ -54,6 +54,109 @@ pub struct Find {
     pub replace: String,
     pub open: bool,
     pub focus: bool,
+    current: Option<usize>,
+    matches: Vec<usize>,
+    matches_key: u64,
+    seen_query: String,
+}
+
+#[derive(Clone, Copy)]
+struct Jump {
+    start: usize,
+    end: usize,
+    line: usize,
+}
+
+impl Find {
+    fn needle(&self) -> String {
+        if self.open {
+            self.query.to_lowercase()
+        } else {
+            String::new()
+        }
+    }
+
+    fn refresh(&mut self, text: &str) {
+        let key = job_key(text, 0.0, self.open, 0.0, &self.query);
+        if key == self.matches_key {
+            return;
+        }
+        self.matches_key = key;
+        self.matches = match_positions(text, &self.needle());
+        if self.current.is_some_and(|i| i >= self.matches.len()) {
+            self.current = None;
+        }
+    }
+
+    fn current_byte(&self) -> Option<usize> {
+        self.current.and_then(|i| self.matches.get(i).copied())
+    }
+}
+
+fn lines_of(text: &str, positions: &[usize]) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    let mut line = 0;
+    let mut scanned = 0;
+    positions
+        .iter()
+        .map(|&pos| {
+            line += bytes[scanned..pos].iter().filter(|b| **b == b'\n').count();
+            scanned = pos;
+            line
+        })
+        .collect()
+}
+
+fn chars_of(text: &str, positions: &[usize]) -> Vec<usize> {
+    let mut chars = 0;
+    let mut scanned = 0;
+    positions
+        .iter()
+        .map(|&pos| {
+            chars += text[scanned..pos].chars().count();
+            scanned = pos;
+            chars
+        })
+        .collect()
+}
+
+fn reading_y(lines: &[(usize, f32)], line: usize) -> Option<f32> {
+    if lines.is_empty() {
+        return None;
+    }
+    let pairs: Vec<(f32, f32)> = lines.iter().map(|(l, y)| (*l as f32, *y)).collect();
+    Some(interpolate(&pairs, line as f32, true))
+}
+
+const MAX_MARKERS: usize = 2000;
+
+fn paint_markers(ui: &Ui, output: &egui::scroll_area::ScrollAreaOutput<()>, ys: &[f32], current: Option<f32>) {
+    let content = output.content_size.y;
+    if ys.is_empty() || content <= 0.0 {
+        return;
+    }
+    let palette = Palette::of(ui.ctx());
+    let rect = output.inner_rect;
+    let track = egui::Rect::from_x_y_ranges(rect.right() - 7.0..=rect.right() - 1.0, rect.y_range());
+    let scale = (track.height() / content.max(track.height())).min(1.0);
+    let place = |y: f32| track.top() + (y * scale).clamp(0.0, track.height() - 2.0);
+    let painter = ui.painter_at(rect);
+    for &y in ys.iter().take(MAX_MARKERS) {
+        let top = place(y);
+        painter.rect_filled(
+            egui::Rect::from_x_y_ranges(track.x_range(), top..=top + 2.0),
+            1.0,
+            theme::tint(palette.orange, 200),
+        );
+    }
+    if let Some(y) = current {
+        let top = place(y);
+        painter.rect_filled(
+            egui::Rect::from_x_y_ranges(track.left() - 2.0..=track.right(), top - 1.0..=top + 3.0),
+            1.0,
+            palette.accent,
+        );
+    }
 }
 
 pub struct NoteTab {
@@ -540,49 +643,6 @@ fn job_key(text: &str, wrap: f32, dark: bool, size: f32, query: &str) -> u64 {
     hasher.finish()
 }
 
-fn mark_matches(job: &mut LayoutJob, query: &str, palette: &Palette) {
-    if query.is_empty() {
-        return;
-    }
-    let lower = job.text.to_lowercase();
-    if lower.len() != job.text.len() {
-        return;
-    }
-    let needle = query.to_lowercase();
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    while let Some(pos) = lower[start..].find(&needle) {
-        ranges.push((start + pos, start + pos + needle.len()));
-        start += pos + needle.len().max(1);
-    }
-    if ranges.is_empty() {
-        return;
-    }
-    let mut sections = Vec::with_capacity(job.sections.len() + ranges.len() * 2);
-    for section in job.sections.drain(..) {
-        let (section_start, section_end) = (section.byte_range.start.0, section.byte_range.end.0);
-        let mut cuts = vec![section_start, section_end];
-        for (a, b) in &ranges {
-            for edge in [*a, *b] {
-                if edge > section_start && edge < section_end {
-                    cuts.push(edge);
-                }
-            }
-        }
-        cuts.sort();
-        cuts.dedup();
-        for window in cuts.windows(2) {
-            let mut piece = section.clone();
-            piece.byte_range = egui::text::ByteIndex(window[0])..egui::text::ByteIndex(window[1]);
-            if ranges.iter().any(|(a, b)| window[0] >= *a && window[1] <= *b) {
-                piece.format.background = theme::tint(palette.orange, 110);
-            }
-            sections.push(piece);
-        }
-    }
-    job.sections = sections;
-}
-
 pub fn header(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
@@ -727,12 +787,14 @@ fn inline_title(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, width: f32) {
     ui.add_space(6.0);
 }
 
-fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<(usize, usize)> {
+fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<Jump> {
     if !tab.find.open {
         return None;
     }
+    tab.find.refresh(&tab.text);
+    let previous = tab.find.current_byte();
     let palette = Palette::of(ui.ctx());
-    let mut jump = None;
+    let mut step = None;
     Frame::new()
         .fill(palette.fill)
         .corner_radius(10)
@@ -745,25 +807,28 @@ fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<(usize, usize)> {
                     search.request_focus();
                     tab.find.focus = false;
                 }
-                let count = if tab.find.query.is_empty() {
-                    0
-                } else {
-                    tab.text.to_lowercase().matches(&tab.find.query.to_lowercase()).count()
+                let count = tab.find.matches.len();
+                let label = match tab.find.current {
+                    Some(index) if count > 0 => format!("{}/{count}", index + 1),
+                    _ => format!("{count}"),
                 };
-                ui.label(
-                    RichText::new(format!("{count}"))
-                        .font(theme::mono(12.0))
-                        .color(palette.text_secondary),
-                );
+                let color = if count == 0 && !tab.find.query.is_empty() {
+                    palette.red
+                } else {
+                    palette.text_secondary
+                };
+                ui.label(RichText::new(label).font(theme::mono(12.0)).color(color));
                 let enter = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if widgets::icon_button(ui, icons::ARROW_DOWN, "Próximo (Enter)").clicked() || enter {
-                    jump = Some(1);
-                    if enter {
-                        tab.find.focus = true;
-                    }
+                let shift = ui.input(|i| i.modifiers.shift);
+                if enter {
+                    tab.find.focus = true;
+                    step = Some(!shift);
                 }
-                if widgets::icon_button(ui, icons::ARROW_UP, "Anterior").clicked() {
-                    jump = Some(0);
+                if widgets::icon_button(ui, icons::ARROW_DOWN, "Próximo (Enter)").clicked() {
+                    step = Some(true);
+                }
+                if widgets::icon_button(ui, icons::ARROW_UP, "Anterior (Shift+Enter)").clicked() {
+                    step = Some(false);
                 }
                 widgets::text_field(
                     ui,
@@ -778,52 +843,63 @@ fn find_bar(ui: &mut Ui, tab: &mut NoteTab) -> Option<(usize, usize)> {
                     .show(ui)
                     .clicked()
                 {
-                    let lower = tab.text.to_lowercase();
-                    if lower.len() == tab.text.len() {
-                        let needle = tab.find.query.to_lowercase();
-                        let mut out = String::new();
-                        let mut last = 0;
-                        for (pos, _) in lower.match_indices(&needle) {
-                            out.push_str(&tab.text[last..pos]);
-                            out.push_str(&tab.find.replace);
-                            last = pos + needle.len();
-                        }
-                        out.push_str(&tab.text[last..]);
-                        tab.text = out;
-                        tab.edited_at = Some(Instant::now());
+                    let length = tab.find.needle().len();
+                    let mut out = String::new();
+                    let mut last = 0;
+                    for &pos in &tab.find.matches {
+                        out.push_str(&tab.text[last..pos]);
+                        out.push_str(&tab.find.replace);
+                        last = pos + length;
                     }
+                    out.push_str(&tab.text[last..]);
+                    tab.text = out;
+                    tab.edited_at = Some(Instant::now());
+                    tab.find.current = None;
                 }
                 if widgets::icon_button(ui, icons::X, "Fechar (Esc)").clicked()
                     || ui.input(|i| i.key_pressed(Key::Escape))
                 {
                     tab.find.open = false;
+                    tab.find.current = None;
                 }
             });
         });
     ui.add_space(6.0);
-    let direction = jump?;
-    let lower = tab.text.to_lowercase();
-    let needle = tab.find.query.to_lowercase();
-    if needle.is_empty() || lower.len() != tab.text.len() {
+    tab.find.refresh(&tab.text);
+    let typed = tab.find.seen_query != tab.find.query;
+    if typed {
+        tab.find.seen_query = tab.find.query.clone();
+        tab.find.current = None;
+    }
+    let matches = &tab.find.matches;
+    if matches.is_empty() || !(typed || step.is_some()) {
         return None;
     }
     let state = TextEdit::load_state(ui.ctx(), tab.editor_id()).unwrap_or_default();
-    let cursor_char = state.cursor.char_range().map(|r| sorted(r).1).unwrap_or(0);
-    let cursor_byte = byte_of(&tab.text, cursor_char);
-    let matches: Vec<usize> = lower.match_indices(&needle).map(|(p, _)| p).collect();
-    let target = if direction == 1 {
-        matches.iter().find(|p| **p >= cursor_byte).or(matches.first())
-    } else {
-        let selection_start = state
-            .cursor
-            .char_range()
-            .map(|r| byte_of(&tab.text, sorted(r).0))
-            .unwrap_or(0);
-        matches.iter().rev().find(|p| **p < selection_start).or(matches.last())
-    }?;
-    let start = tab.text[..*target].chars().count();
-    let end = start + tab.text[*target..*target + needle.len()].chars().count();
-    Some((start, end))
+    let selection = state.cursor.char_range().map(sorted);
+    let cursor = |pick: fn((usize, usize)) -> usize| selection.map(|r| byte_of(&tab.text, pick(r))).unwrap_or(0);
+    let index = match (tab.find.current, step) {
+        (Some(current), Some(true)) => (current + 1) % matches.len(),
+        (Some(current), Some(false)) => (current + matches.len() - 1) % matches.len(),
+        (None, Some(false)) => {
+            let start = cursor(|r| r.0);
+            matches.iter().rposition(|p| *p < start).unwrap_or(matches.len() - 1)
+        }
+        (None, _) | (Some(_), None) => {
+            let start = match previous {
+                Some(byte) if typed => byte,
+                _ if typed => cursor(|r| r.0),
+                _ => cursor(|r| r.1),
+            };
+            matches.iter().position(|p| *p >= start).unwrap_or(0)
+        }
+    };
+    tab.find.current = Some(index);
+    let byte = matches[index];
+    let start = tab.text[..byte].chars().count();
+    let end = start + tab.text[byte..byte + tab.find.needle().len()].chars().count();
+    let line = tab.text[..byte].matches('\n').count();
+    Some(Jump { start, end, line })
 }
 
 pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
@@ -840,7 +916,9 @@ pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
         }
         Mode::Reading => {
             let rect = available;
-            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| reading_view(ui, tab, cx));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                reading_view(ui, tab, cx, jump)
+            });
         }
         Mode::Split => {
             let live_id = Id::unique("split-ratio-live");
@@ -881,7 +959,10 @@ pub fn show(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                     if active { palette.accent } else { palette.separator },
                 ),
             );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| reading_view(ui, tab, cx));
+            let reading_jump = jump.filter(|_| !cx.split_sync);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+                reading_view(ui, tab, cx, reading_jump)
+            });
             if cx.split_sync {
                 tab.sync.update();
                 if tab.sync.source.pending.is_some() || tab.sync.reading.pending.is_some() {
@@ -928,7 +1009,7 @@ fn centered_column<R>(ui: &mut Ui, width: f32, top: i8, bottom: i8, add: impl Fn
     .inner
 }
 
-fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
+fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<Jump>) {
     let scroll_target = if tab.mode == Mode::Reading {
         tab.scroll_to_line.take()
     } else {
@@ -948,6 +1029,7 @@ fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 inline_title(ui, tab, cx, width);
             }
             let mut marks = Vec::new();
+            let find = tab.find.needle();
             let mut env = Env {
                 vault: cx.vault,
                 media: cx.media,
@@ -958,6 +1040,7 @@ fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 font_size: cx.font_size,
                 dark: cx.dark,
                 line_marks: Some(&mut marks),
+                find: &find,
             };
             let text = tab.text.clone();
             render::render(ui, &text, &mut env, 0);
@@ -968,9 +1051,23 @@ fn reading_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>) {
                 ui.scroll_to_rect(rect, Some(Align::TOP));
             }
             tab.sync.reading_lines = marks.into_iter().map(|(line, y)| (line, y - content_top)).collect();
+            if let Some(jump) = jump
+                && let Some(y) = reading_y(&tab.sync.reading_lines, jump.line)
+            {
+                let rect =
+                    egui::Rect::from_min_size(egui::pos2(ui.min_rect().min.x, content_top + y), vec2(10.0, 24.0));
+                ui.scroll_to_rect(rect, Some(Align::Center));
+            }
         });
     });
     tab.sync.reading.record(&output);
+    if tab.find.open && !tab.find.matches.is_empty() {
+        let lines = lines_of(&tab.text, &tab.find.matches);
+        let place = |line: usize| reading_y(&tab.sync.reading_lines, line).unwrap_or(0.0);
+        let ys: Vec<f32> = lines.iter().take(MAX_MARKERS).map(|&l| place(l)).collect();
+        let current = tab.find.current.and_then(|i| lines.get(i)).map(|&l| place(l));
+        paint_markers(ui, &output, &ys, current);
+    }
 }
 
 fn source_pairs(
@@ -1099,15 +1196,16 @@ fn handle_keys(ui: &mut Ui, tab: &mut NoteTab, id: Id) -> bool {
     changed
 }
 
-fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(usize, usize)>) {
+fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<Jump>) {
     let palette = Palette::of(ui.ctx());
     let id = tab.editor_id();
     handle_keys(ui, tab, id);
-    if let Some((a, b)) = jump {
+    if let Some(jump) = jump {
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-        state
-            .cursor
-            .set_char_range(Some(CCursorRange::two(CCursor::new(a), CCursor::new(b))));
+        state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(jump.start),
+            CCursor::new(jump.end),
+        )));
         state.store(ui.ctx(), id);
     }
     let focused = ui.memory(|m| m.has_focus(id));
@@ -1139,11 +1237,12 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
     }
     let font_size = cx.font_size;
     let dark = cx.dark;
-    let query = if tab.find.open {
-        tab.find.query.clone()
-    } else {
-        String::new()
-    };
+    tab.find.refresh(&tab.text);
+    let needle = tab.find.needle();
+    let match_length = needle.len();
+    let current_match = tab.find.current_byte();
+    let mut marker_ys = Vec::new();
+    let mut current_y = None;
     let scroll_line = if tab.mode != Mode::Reading {
         tab.scroll_to_line.take()
     } else {
@@ -1165,10 +1264,12 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
             let cache = &mut tab.job_cache;
             let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
                 let text = buffer.as_str();
-                let key = job_key(text, wrap, dark, font_size, &query);
+                let key = job_key(text, wrap, dark, font_size, &format!("{needle}:{current_match:?}"));
                 if cache.0 != key {
                     let mut job = highlight::highlight(text, &palette, font_size, wrap);
-                    mark_matches(&mut job, &query, &palette);
+                    let found = match_positions(text, &needle);
+                    let current = current_match.filter(|c| found.binary_search(c).is_ok());
+                    mark_matches(&mut job, &found, match_length, current, &palette);
                     *cache = (key, job);
                 }
                 ui.painter().layout_job(cache.1.clone())
@@ -1210,14 +1311,27 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
                     .set_char_range(Some(CCursorRange::one(CCursor::new(char_index))));
                 state.store(ui.ctx(), id);
             }
-            if jump.is_some()
-                && let Some(range) = result.cursor_range
-            {
-                let pos = result.galley.pos_from_cursor(range.primary);
+            if let Some(jump) = jump {
+                let pos = result.galley.pos_from_cursor(CCursor::new(jump.start));
                 ui.scroll_to_rect(
                     pos.translate(result.galley_pos.to_vec2()).expand(40.0),
                     Some(Align::Center),
                 );
+            }
+            if !needle.is_empty() {
+                if result.response.changed() {
+                    tab.find.refresh(&tab.text);
+                }
+                let matches = &tab.find.matches;
+                let top = result.galley_pos.y - content_top;
+                let chars = chars_of(&tab.text, matches);
+                for (position, char_index) in matches.iter().zip(chars).take(MAX_MARKERS) {
+                    let y = top + result.galley.pos_from_cursor(CCursor::new(char_index)).min.y;
+                    marker_ys.push(y);
+                    if Some(*position) == current_match {
+                        current_y = Some(y);
+                    }
+                }
             }
             if sync {
                 tab.sync.pairs = source_pairs(&tab.text, &tab.sync.reading_lines, &result, content_top);
@@ -1226,6 +1340,7 @@ fn source_view(ui: &mut Ui, tab: &mut NoteTab, cx: &mut Cx<'_>, jump: Option<(us
         });
     });
     tab.sync.source.record(&scrolled);
+    paint_markers(ui, &scrolled, &marker_ys, current_y);
     let Some(output) = output else {
         return;
     };
@@ -1402,6 +1517,20 @@ mod tests {
         assert_eq!(interpolate(&pairs, 50.0, true), 150.0);
         assert_eq!(interpolate(&pairs, 400.0, false), 150.0);
         assert_eq!(interpolate(&pairs, 900.0, true), 500.0);
+    }
+
+    #[test]
+    fn find_locates_matches_by_line_and_char() {
+        let text = "ação NOT_FOUND\nsegunda\n| `SOURCE_NOT_FOUND` |\n";
+        let matches = match_positions(text, "not_found");
+        assert_eq!(matches.len(), 2);
+        assert_eq!(lines_of(text, &matches), vec![0, 2]);
+        let chars = chars_of(text, &matches);
+        assert_eq!(text.chars().skip(chars[1]).take(9).collect::<String>(), "NOT_FOUND");
+        assert!(match_positions(text, "").is_empty());
+        let marks = [(0, 0.0), (2, 100.0), (6, 300.0)];
+        assert_eq!(reading_y(&marks, 4), Some(200.0));
+        assert_eq!(reading_y(&[], 4), None);
     }
 
     #[test]

@@ -23,6 +23,7 @@ pub struct Env<'a> {
     pub font_size: f32,
     pub dark: bool,
     pub line_marks: Option<&'a mut Vec<(usize, f32)>>,
+    pub find: &'a str,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -926,6 +927,10 @@ fn inline_job(
             }
         }
     }
+    if !env.find.is_empty() {
+        let found = super::highlight::match_positions(&job.text, env.find);
+        super::highlight::mark_matches(&mut job, &found, env.find.len(), None, palette);
+    }
     (job, interactions)
 }
 
@@ -986,6 +991,7 @@ fn hover_preview(response: &egui::Response, target: &str, subpath: &str, env: &m
                 font_size: env.font_size * 0.88,
                 dark: env.dark,
                 line_marks: None,
+                find: "",
             };
             render(ui, &text, &mut nested, offset);
         });
@@ -2149,6 +2155,7 @@ fn render_embed(ui: &mut Ui, embed: &Embed, env: &mut Env<'_>) {
                     font_size: env.font_size,
                     dark: env.dark,
                     line_marks: None,
+                    find: "",
                 };
                 render(ui, &text, &mut nested, offset);
             });
