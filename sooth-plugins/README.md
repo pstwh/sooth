@@ -79,7 +79,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-sooth-api = { git = "https://github.com/pstwh/sooth", tag = "v0.5.0" }
+sooth-api = { git = "https://github.com/pstwh/sooth", tag = "v0.6.0" }
 ```
 
 To install it, sooth copies the package into a copy of its own workspace, points the dependencies on sooth crates (`sooth-api` and the others in `sooth/crates`) to the local code, removes `[workspace]`, `[profile]` and `[patch]` from the package and builds everything with `cargo build --release --workspace`. Dependencies with `workspace = true` use sooth's workspace versions. A repository can hold several plugins: every `cdylib` package that depends on `sooth-api` (up to three folders deep) is installed. If the plugin enables new features on crates used by `sooth-api` (for example `serde`), the fingerprint changes and the app rejects the plugin, so avoid changing those crates' features.
