@@ -8,6 +8,8 @@ The official sooth plugins, written in Rust. Each plugin is a dynamic library (`
 | `kanban` | Markdown kanban boards, compatible with Obsidian's Kanban plugin (`kanban-plugin: board`), with a per-card timer |
 | `canvas` | Infinite `.canvas` boards, compatible with Obsidian's Canvas (JSON Canvas) |
 
+AI coding agents can follow [`.claude/skills/sooth-plugin/SKILL.md`](../.claude/skills/sooth-plugin/SKILL.md), a step-by-step guide to writing a plugin (Claude Code picks it up automatically in this repository; other agents can be pointed to it).
+
 ## How a plugin works
 
 The contract lives in the `sooth-api` crate (in `../sooth/crates/sooth-api`):

@@ -37,7 +37,7 @@ It grew out of my day-to-day needs and will keep evolving as they change. It doe
 - **PDF export** with CSS styles and code highlighting.
 - **Rust plugins**, installed straight from a GitHub repository.
 
-The interface is in Brazilian Portuguese.
+The interface is available in English and Brazilian Portuguese and follows the system language by default.
 
 ## Meeting recorder
 
