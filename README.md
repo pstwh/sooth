@@ -15,18 +15,45 @@ It grew out of my day-to-day needs and will keep evolving as they change. It doe
 - **PDF export** with CSS styles and code highlighting.
 - **Rust plugins**, installed straight from a GitHub repository.
 
+The interface is in Brazilian Portuguese.
+
+## Meeting recorder
+
+Calls are recorded on their own and listed by day. Each recording has a player with the screens captured during the call, markers and a transcript you can click to jump to that moment.
+
+| Recordings | Call player |
+|---|---|
+| ![Recordings](docs/recordings.png) | ![Call player](docs/player.png) |
+
+![Transcript](docs/transcript.png)
+
+## Drawings and boards
+
 | Excalidraw | Kanban |
 |---|---|
 | ![Excalidraw](docs/drawing.png) | ![Kanban](docs/kanban.png) |
 
-The interface is in Brazilian Portuguese.
-
 ## Install
 
-Download the package from [Releases](https://github.com/pstwh/sooth/releases):
+Linux and macOS:
 
-- **Linux x86_64**: extract the `.tar.gz` and run `./install.sh`. Works on distros with glibc 2.31+ (Ubuntu 20.04, Debian 11, Fedora 32 or newer). Recording needs PulseAudio or PipeWire with `pipewire-pulse`.
-- **Windows x86_64**: extract the `.zip` and open `sooth.exe`. Needs a graphics driver with OpenGL 2.0 or newer. If `VCRUNTIME140.dll` is missing, install the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+```bash
+curl -fsSL https://raw.githubusercontent.com/pstwh/sooth/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/pstwh/sooth/main/install.ps1 | iex
+```
+
+The script downloads the latest release, checks its SHA-256 and installs it:
+
+- **Linux x86_64**: in `~/.local` (glibc 2.31+: Ubuntu 20.04, Debian 11, Fedora 32 or newer). Recording needs PulseAudio or PipeWire with `pipewire-pulse`.
+- **macOS** (Apple Silicon and Intel, 11+): `sooth.app` in `~/Applications` and `sooth-mcp` in `~/.local/bin`. Automatic meeting detection and screen capture are not available on macOS yet.
+- **Windows x86_64**: in `%LOCALAPPDATA%\Programs\sooth`, with a Start menu shortcut. Needs a graphics driver with OpenGL 2.0 or newer and the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+Set `SOOTH_VERSION` to install a specific version. The packages are also available in [Releases](https://github.com/pstwh/sooth/releases).
 
 ## Build
 
