@@ -361,6 +361,7 @@ fn bundled_source() -> Option<PathBuf> {
     let dir = exe.parent()?;
     [
         dir.join("../share/sooth/source.tar.gz"),
+        dir.join("../Resources/source.tar.gz"),
         dir.join("source.tar.gz"),
         data_dir().join("source.tar.gz"),
     ]
