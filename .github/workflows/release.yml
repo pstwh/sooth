@@ -55,6 +55,13 @@ jobs:
           key: ${{ env.RUST_VERSION }}
       - name: Build
         run: cargo build --release --workspace --locked
+      - name: Check the embedded icon
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);'
+          $icons = [Win.Shell]::ExtractIconEx("target\release\sooth.exe", -1, $null, $null, 0)
+          if ($icons -lt 1) { throw 'sooth.exe has no icon resource' }
+          Write-Host "sooth.exe has $icons icon(s)"
       - name: Package
         run: |
           name="sooth-$VERSION-windows-x86_64"

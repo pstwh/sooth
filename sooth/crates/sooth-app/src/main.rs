@@ -12,6 +12,8 @@ mod review;
 mod services;
 mod settings;
 mod views;
+#[cfg(windows)]
+mod windows_icon;
 mod workspace;
 
 fn load_icon() -> Option<image::RgbaImage> {
@@ -60,7 +62,11 @@ fn main() -> eframe::Result {
     let result = eframe::run_native(
         "sooth",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, icon)))),
+        Box::new(move |cc| {
+            #[cfg(windows)]
+            windows_icon::apply(cc);
+            Ok(Box::new(app::App::new(cc, icon)))
+        }),
     );
     if let Err(error) = &result {
         report_startup_error(error);

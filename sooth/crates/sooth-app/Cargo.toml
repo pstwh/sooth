@@ -44,6 +44,11 @@ two-face = { version = "0.5.2", default-features = false, features = ["syntect-f
 
 [build-dependencies]
 sooth-i18n.workspace = true
+winresource = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", features = ["blocking"] }
