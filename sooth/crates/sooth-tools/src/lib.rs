@@ -1,5 +1,6 @@
 #[cfg(feature = "host")]
 pub mod host;
+pub mod process;
 
 use std::path::PathBuf;
 

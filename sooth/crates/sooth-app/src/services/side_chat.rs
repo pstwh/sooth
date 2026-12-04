@@ -301,7 +301,8 @@ impl SideChat {
                     .nth(1)
                     .cloned()
                     .ok_or(t("side_chat.mcp_config_missing"))?;
-                let mut command = Command::new(which("claude").ok_or(t("side_chat.claude_not_installed"))?);
+                let mut command =
+                    sooth_tools::process::command(which("claude").ok_or(t("side_chat.claude_not_installed"))?);
                 command
                     .arg("-p")
                     .arg(with_images(message, images))
@@ -332,7 +333,8 @@ impl SideChat {
                 command
             }
             "codex" => {
-                let mut command = Command::new(which("codex").ok_or(t("side_chat.codex_not_installed"))?);
+                let mut command =
+                    sooth_tools::process::command(which("codex").ok_or(t("side_chat.codex_not_installed"))?);
                 command
                     .arg("exec")
                     .args(["--json", "--skip-git-repo-check", "--sandbox", "read-only"])

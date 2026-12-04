@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -63,7 +63,7 @@ fn tools(lang: &str) -> Vec<Tool> {
 
 fn run(tool: &Tool, code: &str) -> Option<String> {
     let program = which(tool.program)?;
-    let mut child = Command::new(program)
+    let mut child = sooth_tools::process::command(program)
         .args(&tool.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

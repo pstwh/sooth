@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -309,22 +308,7 @@ pub fn which(program: &str) -> Option<std::path::PathBuf> {
 }
 
 fn find_program(program: &str) -> Option<std::path::PathBuf> {
-    let candidate = Path::new(program);
-    if candidate.components().count() > 1 {
-        return candidate.is_file().then(|| candidate.to_path_buf());
-    }
-    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-        for extra in [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".volta/bin"] {
-            dirs.push(home.join(extra));
-        }
-    }
-    dirs.push("/usr/local/bin".into());
-    dirs.into_iter()
-        .map(|dir| dir.join(program))
-        .find(|path| path.is_file())
+    sooth_tools::process::find_program(program)
 }
 
 #[cfg(test)]

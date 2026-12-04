@@ -162,11 +162,11 @@ fn detect_opus(path: &Path) -> bool {
 
 pub fn open_external(path: &Path) {
     #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let _ = sooth_tools::process::command("xdg-open").arg(path).spawn();
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(path).spawn();
+    let _ = sooth_tools::process::command("open").arg(path).spawn();
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd")
+    let _ = sooth_tools::process::command("cmd")
         .args(["/C", "start", ""])
         .arg(path)
         .spawn();
@@ -174,11 +174,13 @@ pub fn open_external(path: &Path) {
 
 pub fn open_url(url: &str) {
     #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    let _ = sooth_tools::process::command("xdg-open").arg(url).spawn();
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
+    let _ = sooth_tools::process::command("open").arg(url).spawn();
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    let _ = sooth_tools::process::command("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
 }
 
 fn clock(seconds: f64) -> String {

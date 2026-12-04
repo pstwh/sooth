@@ -272,10 +272,13 @@ fn git_available() -> bool {
     {
         return available;
     }
-    let available = Command::new("git")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let mut probe = Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        probe.creation_flags(0x0800_0000);
+    }
+    let available = probe.arg("--version").output().is_ok_and(|o| o.status.success());
     *cached = Some((std::time::Instant::now(), available));
     available
 }

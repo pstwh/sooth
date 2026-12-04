@@ -276,7 +276,7 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
                 .nth(1)
                 .cloned()
                 .ok_or(t("briefing.mcp_config_missing"))?;
-            let mut command = Command::new(program);
+            let mut command = sooth_tools::process::command(program);
             command
                 .current_dir(vault_root)
                 .arg("-p")
@@ -296,7 +296,7 @@ fn generate(agent: &str, vault_root: &Path, servers: &[McpServer], prompt: &str)
             let program = which("codex").ok_or(t("briefing.codex_missing"))?;
             let output = dir.join("briefing-codex.txt");
             let _ = std::fs::remove_file(&output);
-            let mut command = Command::new(program);
+            let mut command = sooth_tools::process::command(program);
             command
                 .current_dir(vault_root)
                 .args(["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"])

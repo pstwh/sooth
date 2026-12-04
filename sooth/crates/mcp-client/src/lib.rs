@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -96,7 +96,10 @@ fn parse_http_body(body: &str, id: i64) -> Option<Value> {
 
 impl Pipe {
     fn start(spec: &Spec) -> Result<Self, String> {
-        let mut child = Command::new(&spec.command)
+        let program = sooth_tools::process::find_program(&spec.command)
+            .map(|path| path.into_os_string())
+            .unwrap_or_else(|| spec.command.clone().into());
+        let mut child = sooth_tools::process::command(program)
             .args(&spec.args)
             .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::piped())

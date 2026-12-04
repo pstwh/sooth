@@ -140,7 +140,7 @@ fn run(sources: &[String], log: &dyn Fn(String)) -> Result<Vec<Installed>, Strin
     let cargo = toolchain(log)?;
     let target = cache_dir().join("plugin-build");
     log(tf("plugins.install.building", &[("rustc", &RUSTC)]));
-    let mut command = Command::new(&cargo[0]);
+    let mut command = sooth_tools::process::command(&cargo[0]);
     command
         .args(&cargo[1..])
         .args(["build", "--release", "--workspace"])
@@ -243,7 +243,7 @@ fn expand_home(source: &str) -> PathBuf {
 }
 
 fn git_revision(dir: &Path) -> Option<String> {
-    let output = Command::new("git")
+    let output = sooth_tools::process::command("git")
         .args(["-C"])
         .arg(dir)
         .args(["rev-parse", "--short", "HEAD"])
@@ -276,7 +276,7 @@ fn fetch(source: &str, log: &dyn Fn(String)) -> Result<(PathBuf, Option<String>,
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     log(tf("plugins.install.downloading", &[("url", &url)]));
-    let mut command = Command::new("git");
+    let mut command = sooth_tools::process::command("git");
     command
         .args(["clone", "--depth", "1", &url])
         .arg(&dir)
@@ -367,7 +367,7 @@ fn bundled_source() -> Option<PathBuf> {
 }
 
 fn extract_tar(archive: &Path, into: &Path) -> Result<(), String> {
-    let status = Command::new("tar")
+    let status = sooth_tools::process::command("tar")
         .arg("-xzf")
         .arg(archive)
         .arg("-C")
@@ -406,7 +406,7 @@ fn prepare_sdk(log: &dyn Fn(String)) -> Result<PathBuf, String> {
     } else {
         log(tf("plugins.install.downloading_source", &[("version", &VERSION)]));
         std::fs::remove_dir_all(&temp).map_err(|e| e.to_string())?;
-        let mut command = Command::new("git");
+        let mut command = sooth_tools::process::command("git");
         command
             .args(["clone", "--depth", "1", "--branch", &format!("v{VERSION}"), SOURCE_REPO])
             .arg(&temp)
@@ -427,7 +427,7 @@ fn prepare_sdk(log: &dyn Fn(String)) -> Result<PathBuf, String> {
 }
 
 fn sync_working_tree(repo: &Path, sdk: &Path) -> Result<(), String> {
-    let output = Command::new("git")
+    let output = sooth_tools::process::command("git")
         .args(["-c", "safe.directory=*", "-C"])
         .arg(repo)
         .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -648,7 +648,11 @@ fn version_of(text: &str) -> Option<String> {
 }
 
 fn command_text(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).stderr(Stdio::null()).output().ok()?;
+    let output = sooth_tools::process::command(program)
+        .args(args)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     output
         .status
         .success()
@@ -668,7 +672,7 @@ fn toolchain(log: &dyn Fn(String)) -> Result<Vec<String>, String> {
     }
     if command_text("rustup", &["run", &version, "rustc", "-V"]).as_deref() != Some(RUSTC) {
         log(tf("plugins.install.installing_rust", &[("version", &version)]));
-        let mut command = Command::new("rustup");
+        let mut command = sooth_tools::process::command("rustup");
         command.args(["toolchain", "install", &version, "--profile", "minimal"]);
         stream(&mut command, log)?;
     }

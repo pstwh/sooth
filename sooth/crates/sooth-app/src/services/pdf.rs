@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
@@ -602,7 +602,7 @@ pub fn print(html: &str, output: &Path) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::remove_file(output);
-    let mut child = Command::new(browser)
+    let mut child = sooth_tools::process::command(browser)
         .arg("--headless=new")
         .arg("--disable-gpu")
         .arg("--no-first-run")

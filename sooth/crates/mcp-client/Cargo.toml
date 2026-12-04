@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sooth-tools.workspace = true
 sooth-i18n.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

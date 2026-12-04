@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
 use crate::i18n::tf;
 
@@ -42,7 +42,7 @@ impl McpHttp {
             return Ok(());
         }
         self.stop();
-        let mut command = Command::new(binary_path());
+        let mut command = sooth_tools::process::command(binary_path());
         command
             .args(["--http", &format!("127.0.0.1:{port}")])
             .stdin(Stdio::null())
